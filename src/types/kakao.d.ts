@@ -10,6 +10,7 @@ declare namespace kakao.maps {
     constructor(container: HTMLElement, options: { center: LatLng; level: number })
     setCenter(latlng: LatLng): void
     setBounds(bounds: LatLngBounds): void
+    relayout(): void
   }
   class CustomOverlay {
     constructor(options: { position: LatLng; content: HTMLElement; map?: Map; yAnchor?: number; clickable?: boolean })

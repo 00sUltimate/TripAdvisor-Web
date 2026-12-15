@@ -10,7 +10,13 @@ type Pinned = Place & { lat: number; lng: number }
 const hasCoords = (place: Place): place is Pinned => place.lat !== null && place.lng !== null
 
 export function PlaceRating({ place }: { place: Place }) {
-  return <span className="explore-rating">{`★${(place.avgRating ?? 0).toFixed(1)} (${place.reviewCount})`}</span>
+  return (
+    <span className="explore-rating">
+      {place.avgRating === null ? '평점 없음' : `★${place.avgRating.toFixed(1)}`}{' '}
+      <span aria-hidden="true">({place.reviewCount})</span>
+      <span className="sr-only">{`, 리뷰 ${place.reviewCount}개`}</span>
+    </span>
+  )
 }
 
 // 지도는 보조 수단이다 — 같은 정보와 이동은 목록에서 모두 할 수 있으므로, 지도가 실패하면 안내만 띄운다.
@@ -21,6 +27,9 @@ export function PlaceMap({ places, activeId }: { places: Place[]; activeId: numb
   const [sdk, setSdk] = useState<{ maps: KakaoMaps; map: kakao.maps.Map } | null>(null)
   const [failed, setFailed] = useState(false)
   const [selected, setSelected] = useState<Place | null>(null)
+  // 카드가 목록 변경으로 사라질 때, 포커스가 카드 안에 있었으면 body 로 흘리지 않고 지도로 옮긴다.
+  const focusInCard = useRef(false)
+  const hadCard = useRef(false)
   // 목록이 바뀌어 사라진 관광지의 요약 카드는 닫힌 것으로 본다.
   const card = selected && places.some((p) => p.placeId === selected.placeId) ? selected : null
 
@@ -68,6 +77,15 @@ export function PlaceMap({ places, activeId }: { places: Place[]; activeId: numb
   }, [sdk, places])
 
   useEffect(() => {
+    const container = containerRef.current
+    if (!sdk || !container) return
+    // 반응형 전환 등으로 컨테이너 크기가 바뀌면 SDK 가 타일을 다시 그려야 한다.
+    const observer = new ResizeObserver(() => sdk.map.relayout())
+    observer.observe(container)
+    return () => observer.disconnect()
+  }, [sdk])
+
+  useEffect(() => {
     for (const [placeId, { pin, overlay }] of pins.current) {
       pin.classList.toggle('is-active', placeId === activeId)
       overlay.setZIndex(placeId === activeId ? 1 : 0)
@@ -76,6 +94,9 @@ export function PlaceMap({ places, activeId }: { places: Place[]; activeId: numb
 
   useEffect(() => {
     if (card) cardRef.current?.focus()
+    else if (hadCard.current && focusInCard.current) containerRef.current?.focus()
+    hadCard.current = card !== null
+    if (!card) focusInCard.current = false
   }, [card])
 
   const close = () => {
@@ -90,7 +111,7 @@ export function PlaceMap({ places, activeId }: { places: Place[]; activeId: numb
           지도를 불러올 수 없어요 — 목록은 그대로 쓸 수 있어요.
         </p>
       ) : (
-        <div ref={containerRef} className="explore-map-canvas" />
+        <div ref={containerRef} className="explore-map-canvas" tabIndex={-1} />
       )}
       {card && (
         <div
@@ -99,6 +120,8 @@ export function PlaceMap({ places, activeId }: { places: Place[]; activeId: numb
           role="dialog"
           aria-label={`${card.title} 요약`}
           tabIndex={-1}
+          onFocus={() => (focusInCard.current = true)}
+          onBlur={(e) => (focusInCard.current = e.currentTarget.contains(e.relatedTarget))}
           onKeyDown={(e) => {
             if (e.key === 'Escape') close()
           }}

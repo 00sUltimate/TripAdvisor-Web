@@ -12,19 +12,22 @@ const DEFAULT_AREA_CODE = 11
 const KEYWORD_MAX = 50
 const SKELETON_ROWS = 4
 
-const toInt = (v: string | null) => {
-  const n = v ? Number(v) : NaN
-  return Number.isInteger(n) ? n : undefined
-}
+// 0x1A · 1e21 같은 표기는 Number() 로는 정수지만 URL 값으로는 받지 않는다.
+const toInt = (v: string | null) => (v && /^\d{1,9}$/.test(v) ? Number(v) : undefined)
 
 // URL 이 필터 · 페이지의 단일 출처다 (새로고침 · 뒤로가기에서 그대로 복원된다). page 는 API 와 같이 0부터 센다.
-function readQuery(params: URLSearchParams): PlaceQuery {
+// 선택지에 없는 값은 버린다 — select 표시값과 실제 조회 조건이 어긋나지 않게. areas 를 못 받았으면 지역 · 시군구는 그대로 둔다.
+function readQuery(params: URLSearchParams, areas: Area[] | undefined): PlaceQuery {
+  const rawArea = toInt(params.get('areaCode')) ?? DEFAULT_AREA_CODE
+  const area = areas?.find((a) => a.areaCode === rawArea)
+  const sigunguCode = toInt(params.get('sigunguCode'))
+  const contentTypeId = toInt(params.get('contentTypeId'))
   return {
-    areaCode: toInt(params.get('areaCode')) ?? DEFAULT_AREA_CODE,
-    sigunguCode: toInt(params.get('sigunguCode')),
-    contentTypeId: toInt(params.get('contentTypeId')),
+    areaCode: !areas || area ? rawArea : DEFAULT_AREA_CODE,
+    sigunguCode: !areas || area?.sigungus.some((s) => s.sigunguCode === sigunguCode) ? sigunguCode : undefined,
+    contentTypeId: CONTENT_TYPES.some(([id]) => id === contentTypeId) ? contentTypeId : undefined,
     keyword: params.get('keyword') ?? undefined,
-    page: Math.max(0, toInt(params.get('page')) ?? 0),
+    page: toInt(params.get('page')) ?? 0,
   }
 }
 
@@ -37,15 +40,18 @@ function toParams(query: PlaceQuery) {
 
 export default function ExplorePage() {
   const [params, setParams] = useSearchParams()
-  const query = readQuery(params)
   const [activeId, setActiveId] = useState<number | null>(null)
   const areas = useQuery({ queryKey: ['areas'], queryFn: fetchAreas })
+  const query = readQuery(params, areas.data)
   // 새 조건을 받는 동안 이전 결과를 지도에 남겨 둔다 (로딩 중 마커 유지).
+  // 지역 선택지로 URL 값을 판정한 뒤에 조회한다 — 판정 전 값으로 한 번 더 보내지 않게.
   const places = useQuery({
     queryKey: ['places', query],
     queryFn: ({ signal }) => fetchPlaces(query, signal),
     placeholderData: keepPreviousData,
+    enabled: !areas.isPending,
   })
+  const data = places.data
   const loading = places.isPending || places.isPlaceholderData || (places.isError && places.isFetching)
   const error = places.error
   const filterError = error instanceof ApiError && error.status === 400 && error.code === 'ERR_INVALID_FILTER' ? error : null
@@ -68,7 +74,7 @@ export default function ExplorePage() {
         </p>
       )}
       <div className="explore-results">
-        <PlaceMap places={places.data?.items ?? []} activeId={activeId} />
+        <PlaceMap places={data?.items ?? []} activeId={activeId} />
         <section className="explore-list" aria-label="관광지 목록" aria-busy={loading}>
           {loading ? (
             <div role="status">
@@ -77,42 +83,50 @@ export default function ExplorePage() {
                 <Skeleton key={i} className="explore-skeleton" height="96px" />
               ))}
             </div>
-          ) : !places.data ? null : places.data.items.length === 0 ? (
-            <EmptyState title="조건에 맞는 관광지가 없어요." />
+          ) : !data ? null : data.items.length > 0 ? (
+            <ul>
+              {data.items.map((place) => (
+                <li key={place.placeId}>
+                  <Link
+                    to={`/places/${place.placeId}`}
+                    className="explore-place"
+                    onMouseEnter={() => setActiveId(place.placeId)}
+                    onMouseLeave={() => setActiveId(null)}
+                    onFocus={() => setActiveId(place.placeId)}
+                    onBlur={() => setActiveId(null)}
+                  >
+                    {place.thumbnailUrl ? (
+                      <img className="explore-thumb" src={place.thumbnailUrl} alt="" loading="lazy" />
+                    ) : (
+                      <span className="explore-thumb" aria-hidden="true" />
+                    )}
+                    <span className="explore-place-body">
+                      <strong>{place.title}</strong>
+                      <span>{place.addr ?? '주소 정보 없음'}</span>
+                      <PlaceRating place={place} />
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : data.totalCount > 0 ? (
+            <EmptyState
+              title="이 페이지에는 결과가 없어요"
+              action={<Button variant="secondary" onClick={() => search({ ...query, page: 0 })}>첫 페이지로</Button>}
+            />
           ) : (
-            <>
-              <ul>
-                {places.data.items.map((place) => (
-                  <li key={place.placeId}>
-                    <Link
-                      to={`/places/${place.placeId}`}
-                      className="explore-place"
-                      onMouseEnter={() => setActiveId(place.placeId)}
-                      onMouseLeave={() => setActiveId(null)}
-                      onFocus={() => setActiveId(place.placeId)}
-                      onBlur={() => setActiveId(null)}
-                    >
-                      {place.thumbnailUrl ? (
-                        <img className="explore-thumb" src={place.thumbnailUrl} alt="" loading="lazy" />
-                      ) : (
-                        <span className="explore-thumb" aria-hidden="true" />
-                      )}
-                      <span className="explore-place-body">
-                        <strong>{place.title}</strong>
-                        <span>{place.addr ?? '주소 정보 없음'}</span>
-                        <PlaceRating place={place} />
-                      </span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-              {/* Pagination 은 1부터, API · URL 은 0부터 센다. */}
-              <Pagination
-                page={query.page + 1}
-                totalPages={Math.ceil(places.data.totalCount / PLACE_PAGE_SIZE)}
-                onPageChange={(page) => search({ ...query, page: page - 1 })}
-              />
-            </>
+            <EmptyState title="조건에 맞는 관광지가 없어요." />
+          )}
+          {/* 로딩 중에도 언마운트하지 않아야 누른 페이지 버튼의 포커스가 남는다. 그동안 누른 것은 무시한다.
+              Pagination 은 1부터, API · URL 은 0부터 센다. */}
+          {data && data.items.length > 0 && (
+            <Pagination
+              page={query.page + 1}
+              totalPages={Math.ceil(data.totalCount / PLACE_PAGE_SIZE)}
+              onPageChange={(page) => {
+                if (!loading) search({ ...query, page: page - 1 })
+              }}
+            />
           )}
         </section>
       </div>
@@ -138,7 +152,7 @@ function FilterForm({ query, areas, loading, onSearch }: { query: PlaceQuery; ar
       role="search"
       onSubmit={(e) => {
         e.preventDefault()
-        onSearch({ ...draft, page: 0 })
+        if (!loading) onSearch({ ...draft, page: 0 })
       }}
     >
       <Select label="지역" value={draft.areaCode} onChange={(e) => setDraft({ ...draft, areaCode: Number(e.target.value), sigunguCode: undefined })}>
@@ -172,7 +186,8 @@ function FilterForm({ query, areas, loading, onSearch }: { query: PlaceQuery; ar
         value={draft.keyword ?? ''}
         onChange={(e) => setDraft({ ...draft, keyword: e.target.value })}
       />
-      <Button type="submit" disabled={loading}>
+      {/* disabled 로 하면 Enter · 클릭 직후 포커스가 사라진다 — aria-disabled 로 막고 제출은 위에서 무시한다. */}
+      <Button type="submit" aria-disabled={loading}>
         검색
       </Button>
     </form>

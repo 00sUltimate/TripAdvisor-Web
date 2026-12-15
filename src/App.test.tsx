@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, useMutation } from '@tanstack/react-query'
 import { StrictMode } from 'react'
@@ -62,9 +62,9 @@ test('지역 조회가 실패하면 오류 배너를 보이고 다시 시도할 
   const fetchMock = vi.fn().mockImplementation(() => new Response('', { status: 500 }))
   vi.stubGlobal('fetch', fetchMock)
   renderAt('/')
-  expect(await screen.findByText('지역 목록을 불러오지 못했어요.')).toBeInTheDocument()
+  const banner = (await screen.findByText('지역 목록을 불러오지 못했어요.')).closest<HTMLElement>('[role="alert"]')!
   fetchMock.mockImplementation(() => new Response(JSON.stringify({ items: [{ areaCode: 11, name: '서울', sigungus: [] }] })))
-  await userEvent.click(screen.getAllByRole('button', { name: '다시 시도' })[1])
+  await userEvent.click(within(banner).getByRole('button', { name: '다시 시도' }))
   expect(await screen.findByRole('option', { name: '서울' })).toBeInTheDocument()
 })
 

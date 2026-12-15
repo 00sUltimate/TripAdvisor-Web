@@ -744,6 +744,13 @@ button:disabled {
   height: 44px;
 }
 
+/* 로딩 중 [검색] — disabled 대신 aria-disabled 라 포커스는 남기고 모양만 .ui-button:disabled 와 맞춘다. */
+.explore-filters > .ui-button[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.48;
+  transform: none;
+}
+
 .explore-filter-warning {
   margin: 10px 0 0;
   padding: 10px 14px;
@@ -839,7 +846,17 @@ button:disabled {
   white-space: nowrap;
 }
 
+.explore-map-card strong,
+.explore-map-card p {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .explore-map-card-close {
+  min-width: 44px;
+  min-height: 44px;
   border: 0;
   background: transparent;
   color: var(--color-muted);
@@ -948,6 +965,21 @@ button:disabled {
   .explore-map-canvas,
   .explore-map-fallback {
     height: 220px;
+  }
+  .explore-map-card {
+    right: 6px;
+    bottom: 6px;
+    left: 6px;
+    gap: 6px;
+    max-height: 45%;
+    padding: 6px 4px 6px 12px;
+  }
+  .explore-map-card strong {
+    font-size: 13px;
+  }
+  .explore-map-card p {
+    margin: 0;
+    font-size: 11px;
   }
   .explore-list {
     padding: 4px 16px 14px;
