@@ -1,11 +1,13 @@
 import { ApiError } from '../../../lib/api/client'
 import type { ExecutionMode } from '../../../lib/api/endpoints'
-import type { AiopsEvent, AiopsStatus, CallOptions, Decision, DecisionMetrics, DecisionStatus, DecisionSummary, MetricSeries } from '../../../lib/api/aiops'
+import type { AiopsEvent, AiopsStatus, CallOptions, Decision, DecisionMetrics, DecisionStatus, DecisionSummary, MetricSeries, Policy, PolicyVersion } from '../../../lib/api/aiops'
 
 // 개발용 AIOps Agent 목 — 메모리 안의 상태 기계다 (VITE_AIOPS_MOCK=true 인 개발 서버에서만 불린다).
 // 시나리오: SC2 (SCALE_OUT 2→4, SUCCEEDED) · SC3 (L1 ESCALATED → L2 자동 상향 ESCALATED → L3 MANUAL_ACTION_REQUIRED).
 // 수동 조치를 완료하면 Agent 가 락다운 해제를 제안한다 — SUPERVISED 면 승인 대기라 승인 · 거절을 따라 볼 수 있다.
 // 코멘트에 #409 를 넣으면 다른 운영자가 먼저 처리한 것처럼 상태를 바꾸고 409 ERR_DECISION_STATE 를 돌려준다.
+// 정책: v5 · v6 · v7 (활성) 이 있고 저장 (새 버전) · 활성화가 목 상태를 바꾼다. 시간당 AI 호출 상한을 400 으로 저장하면
+// 서버가 위반을 찾은 것처럼 400 ERR_POLICY_INVALID, 허용 목록 밖 대상을 보내면 400 ERR_TARGET_NOT_ALLOWED 다.
 
 const MIN = 60_000
 const LATENCY_MS = 250
@@ -20,6 +22,37 @@ interface State {
   decisions: Stored[]
   events: AiopsEvent[]
   seq: number
+  policies: Policy[]
+  activePolicy: number
+}
+
+const POLICY_TARGETS = ['ecs:was-api', 'db:lockdown']
+export const MOCK_INVALID_AI_CALLS = 400
+
+// aiops_policies 문서 (명세 4-2 예시) 에 1-8 표의 WAS 규칙을 더했다. 버전마다 값을 조금씩 달리한다.
+function policy(version: number, at: number, p95: number, aiCalls: number): Policy {
+  return {
+    _id: version,
+    aiCallsPerHourLimit: aiCalls,
+    targets: {
+      'ecs:was-api': {
+        minCount: 2,
+        maxCount: 6,
+        maxStep: 2,
+        cooldownOutSec: 300,
+        cooldownInSec: 900,
+        rules: {
+          cpu_high: { threshold: 0.7, forSec: 180, weight: 1.0, direction: 'UP' },
+          was_p95_high: { threshold: p95, forSec: 180, weight: 1.0, direction: 'UP' },
+          was_req_per_task_high: { threshold: 0.8, forSec: 180, weight: 1.0, direction: 'UP' },
+          was_5xx_rate_high: { threshold: 0.02, forSec: 120, weight: 2.0, direction: 'UP' },
+        },
+      },
+      'db:lockdown': { minPoolSize: 10, maxPoolSize: 40, cooldownSec: 180, l1TtlSec: 1800, l2TtlSec: 1800 },
+    },
+    createdBy: 1,
+    createdAt: iso(at),
+  }
 }
 
 const iso = (ms: number) => new Date(ms).toISOString()
@@ -97,6 +130,8 @@ function seed(now: number): State {
 
   return {
     seq: 15,
+    policies: [policy(7, now - 3 * 24 * 60 * MIN, 0.8, 20), policy(6, now - 9 * 24 * 60 * MIN, 1.0, 20), policy(5, now - 20 * 24 * 60 * MIN, 1.0, 10)],
+    activePolicy: 7,
     status: {
       // SC3 뒤 운영자가 감독 모드로 바꿨다 — 해제 제안이 승인 대기로 들어온다. 결정의 mode 는 결정 시점 스냅샷 (AUTO).
       mode: 'SUPERVISED',
@@ -272,7 +307,32 @@ const summary = (d: Stored): DecisionSummary => ({
 })
 const page = <T,>(items: T[]) => ({ items, page: 0, size: items.length, totalCount: items.length })
 
-function route(method: string, url: URL, body: { comment?: string; mode?: ExecutionMode } | undefined, now: number): unknown {
+type Body = { comment?: string; mode?: ExecutionMode; aiCallsPerHourLimit?: unknown; targets?: unknown } | undefined
+
+function policyRoute(method: string, path: string, body: Body, now: number): unknown {
+  if (method === 'GET' && path === '/policies') {
+    const items: PolicyVersion[] = state.policies.map((p) => ({ version: p._id, createdBy: p.createdBy, createdAt: p.createdAt, active: p._id === state.activePolicy }))
+    return page(items)
+  }
+  if (method === 'GET' && path === '/policies/current') return state.policies.find((p) => p._id === state.activePolicy)
+  if (method === 'PUT' && path === '/policies') {
+    if (typeof body?.targets !== 'object' || body.targets === null || typeof body.aiCallsPerHourLimit !== 'number') return fail(400, 'ERR_INVALID_INPUT')
+    if (Object.keys(body.targets).some((t) => !POLICY_TARGETS.includes(t))) return fail(400, 'ERR_TARGET_NOT_ALLOWED', 'target not allowed')
+    if (body.aiCallsPerHourLimit === MOCK_INVALID_AI_CALLS) return fail(400, 'ERR_POLICY_INVALID', 'policy out of range')
+    const version = Math.max(...state.policies.map((p) => p._id)) + 1
+    state.policies.unshift({ ...(body as Policy), _id: version, createdBy: 1, createdAt: iso(now) })
+    state.activePolicy = version
+    return { version }
+  }
+  const m = /^\/policies\/(\d+)\/activate$/.exec(path)
+  if (method === 'POST' && m && state.policies.some((p) => p._id === Number(m[1]))) {
+    state.activePolicy = Number(m[1])
+    return { version: state.activePolicy }
+  }
+  return fail(404, 'ERR_NOT_FOUND')
+}
+
+function route(method: string, url: URL, body: Body, now: number): unknown {
   advance(now)
   const path = url.pathname.replace(/^\/api\/v1\/aiops/, '')
   const q = url.searchParams
@@ -285,6 +345,7 @@ function route(method: string, url: URL, body: { comment?: string; mode?: Execut
     state.status.mode = mode
     return { mode }
   }
+  if (path.startsWith('/policies')) return policyRoute(method, path, body, now)
   if (method === 'GET' && path === '/events') {
     return page(state.events.filter((e) => (!q.get('status') || e.status === q.get('status')) && (!q.get('target') || e.target === q.get('target'))))
   }
@@ -342,5 +403,5 @@ export async function mockFetch<T>(path: string, { method = 'GET', body, signal 
   await new Promise((resolve) => setTimeout(resolve, LATENCY_MS))
   if (signal?.aborted) throw new DOMException('aborted', 'AbortError')
   // React Query 가 받은 객체를 목 상태와 나눠 갖지 않도록 복사해서 준다.
-  return structuredClone(route(method, new URL(path, 'http://mock'), body as { comment?: string; mode?: ExecutionMode } | undefined, Date.now())) as T
+  return structuredClone(route(method, new URL(path, 'http://mock'), body as Body, Date.now())) as T
 }
