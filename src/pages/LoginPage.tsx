@@ -20,12 +20,13 @@ const EMAIL_HINT = '이메일 형식으로 입력해 주세요.'
 const PASSWORD_HINT = '비밀번호는 8~64자이고 72바이트 이하여야 해요.'
 const NICKNAME_HINT = '닉네임은 1~30자로 입력해 주세요.'
 
+const FIELDS: Field[] = ['email', 'password', 'nickname']
 const length = (s: string) => [...s].length // code point 기준
 
 // 서버가 400 에 필드 정보를 주지 않아 클라이언트에서 먼저 검증한다 (명세 F01).
 function validate(tab: Tab, v: Record<Field, string>): Errors {
   const errors: Errors = {}
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email)) errors.email = EMAIL_HINT
+  if (!/^[^@\s]+@[^@\s]+$/.test(v.email)) errors.email = EMAIL_HINT
   if (tab === 'login') {
     if (!v.password) errors.password = '비밀번호를 입력해 주세요.'
     return errors
@@ -35,16 +36,24 @@ function validate(tab: Tab, v: Record<Field, string>): Errors {
   return errors
 }
 
-function AuthForm({ tab, prefillEmail, onRegistered }: { tab: Tab; prefillEmail: string | null; onRegistered: (email: string) => void }) {
+type FocusTarget = 'email' | 'password' | null
+
+function AuthForm({ tab, prefillEmail, focusOnMount, onRegistered }: { tab: Tab; prefillEmail: string | null; focusOnMount: FocusTarget; onRegistered: (email: string) => void }) {
   const { login } = useAuth()
   const queryClient = useQueryClient()
   const [errors, setErrors] = useState<Errors>({})
   const [formError, setFormError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const first = useRef<HTMLInputElement>(null)
+  const form = useRef<HTMLFormElement>(null)
+  const [initialFocus] = useState(focusOnMount)
   const isSignup = tab === 'signup'
 
-  useEffect(() => first.current?.focus(), [])
+  const focusField = (name: Field) => (form.current?.elements.namedItem(name) as HTMLInputElement | null)?.focus()
+
+  // 탭을 바꿔 다시 마운트될 때는 포커스를 탭에 두고, 처음 들어왔을 때와 가입 직후에만 입력으로 보낸다.
+  useEffect(() => {
+    if (initialFocus) focusField(initialFocus)
+  }, [initialFocus])
 
   const clear = (field: Field) => () => setErrors((e) => ({ ...e, [field]: undefined }))
 
@@ -59,7 +68,8 @@ function AuthForm({ tab, prefillEmail, onRegistered }: { tab: Tab; prefillEmail:
     setFormError(null)
     const invalid = validate(tab, values)
     setErrors(invalid)
-    if (Object.keys(invalid).length) return
+    const firstInvalid = FIELDS.find((f) => invalid[f])
+    if (firstInvalid) return focusField(firstInvalid)
     setBusy(true)
     let registered = false
     try {
@@ -74,8 +84,10 @@ function AuthForm({ tab, prefillEmail, onRegistered }: { tab: Tab; prefillEmail:
       // 가입은 끝났는데 로그인이 실패했다 — 같은 폼을 다시 내면 409 가 되므로 로그인 탭으로 넘긴다.
       if (registered) onRegistered(values.email)
       else if (err instanceof ApiError && err.code === 'ERR_LOGIN_FAILED') setFormError('이메일 또는 비밀번호가 올바르지 않습니다.')
-      else if (err instanceof ApiError && err.code === 'ERR_EMAIL_DUPLICATED') setErrors({ email: '이미 가입된 이메일입니다.' })
-      else if (err instanceof ApiError && err.status === 503) setFormError(null) // 공통 토스트가 이미 안내한다.
+      else if (err instanceof ApiError && err.code === 'ERR_EMAIL_DUPLICATED') {
+        setErrors({ email: '이미 가입된 이메일입니다.' })
+        focusField('email')
+      }
       else setFormError(describeApiError(err))
     } finally {
       setBusy(false)
@@ -83,17 +95,17 @@ function AuthForm({ tab, prefillEmail, onRegistered }: { tab: Tab; prefillEmail:
   }
 
   return (
-    <form onSubmit={(e) => void onSubmit(e)} noValidate className="flex flex-col gap-4">
+    <form ref={form} onSubmit={(e) => void onSubmit(e)} noValidate className="flex flex-col gap-4">
       {prefillEmail && <p role="status" className="rounded-sm bg-info-50 px-3 py-2 text-sm text-info-600">가입이 완료됐어요. 로그인해 주세요.</p>}
       {formError && <ErrorBanner title={formError} />}
-      <TextField ref={first} name="email" defaultValue={prefillEmail ?? undefined} type="email" label="이메일" autoComplete="email" error={errors.email} onChange={clear('email')} />
+      <TextField name="email" defaultValue={prefillEmail ?? undefined} type="email" label="이메일" autoComplete="email" error={errors.email} onChange={clear('email')} />
       <TextField
         name="password"
         type="password"
         label="비밀번호"
         autoComplete={isSignup ? 'new-password' : 'current-password'}
         error={errors.password}
-        hint={isSignup ? PASSWORD_HINT : undefined}
+        hint={isSignup && !errors.password ? PASSWORD_HINT : undefined}
         onChange={clear('password')}
       />
       {isSignup && <TextField name="nickname" label="닉네임" autoComplete="nickname" error={errors.nickname} onChange={clear('nickname')} />}
@@ -111,6 +123,9 @@ export default function LoginPage() {
   const tab: Tab = params.get('tab') === 'signup' ? 'signup' : 'login'
   const redirect = safeRedirect(params.get('redirect'))
   const [registeredEmail, setRegisteredEmail] = useState<string | null>(null)
+  // 탭 전환은 라우터 transition 으로 늦게 반영된다 — 로그인 탭이 실제로 열린 뒤에만 안내를 보인다.
+  const prefill = tab === 'login' ? registeredEmail : null
+  const [entering, setEntering] = useState(true) // 처음 들어온 뒤 탭을 바꾸면 false
 
   // 이미 로그인했거나 방금 로그인에 성공하면 같은 경로로 나간다.
   useEffect(() => {
@@ -123,6 +138,7 @@ export default function LoginPage() {
     else p.delete('tab')
     setParams(p, { replace: true })
     setRegisteredEmail(null)
+    setEntering(false)
   }
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -161,7 +177,8 @@ export default function LoginPage() {
           <AuthForm
             key={tab}
             tab={tab}
-            prefillEmail={registeredEmail}
+            prefillEmail={prefill}
+            focusOnMount={prefill ? 'password' : entering ? 'email' : null}
             onRegistered={(email) => {
               select('login')
               setRegisteredEmail(email)

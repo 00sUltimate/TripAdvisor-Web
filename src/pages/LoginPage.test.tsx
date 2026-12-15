@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient } from '@tanstack/react-query'
 import { MemoryRouter, useLocation } from 'react-router-dom'
@@ -157,7 +157,7 @@ test('가입에 성공하면 같은 자격(소문자 이메일)으로 자동 로
   await user.type(screen.getByLabelText('닉네임'), '여행자')
   await user.click(screen.getByRole('button', { name: '회원가입' }))
   expect(await screen.findByText('여행자', { selector: '.travel-user' })).toBeInTheDocument()
-  expect(screen.getByTestId('where')).toHaveTextContent(/^\/$/)
+  await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(/^\/$/))
   expect(JSON.parse(String(callsTo(fetchMock, '/api/v1/members')[0][1]?.body))).toEqual({ email: 'a@b.c', password: 'password1', nickname: '여행자' })
   expect(JSON.parse(String(callsTo(fetchMock, '/api/v1/auth/login')[0][1]?.body))).toEqual({ email: 'a@b.c', password: 'password1' })
 })
@@ -191,4 +191,97 @@ test('가입은 됐는데 자동 로그인이 실패하면 로그인 탭으로 �
   expect(screen.getByRole('tab', { name: '로그인' })).toHaveAttribute('aria-selected', 'true')
   expect(screen.getByTestId('where')).toHaveTextContent(/^\/login\?redirect=%2Fplans$/)
   expect(screen.getByLabelText('이메일')).toHaveValue('a@b.c')
+})
+
+test('503 은 read-only 문구와 일반 5xx 문구를 폼 상단 배너로 보여 준다', async () => {
+  let code = 'ERR_SERVICE_READ_ONLY'
+  stubApi(() => problem(503, code))
+  const user = userEvent.setup()
+  renderAt('/login')
+  await user.type(screen.getByLabelText('이메일'), 'a@b.c')
+  await user.type(screen.getByLabelText('비밀번호'), 'password1')
+  await user.click(screen.getByRole('button', { name: '로그인' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('지금은 저장할 수 없어요. 잠시 후 다시 시도해 주세요.')
+  code = 'ERR_UNKNOWN'
+  await user.click(screen.getByRole('button', { name: '로그인' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('일시적인 오류가 발생했어요. 잠시 후 다시 시도해 주세요.')
+})
+
+test('화살표 키로 탭을 바꾸면 포커스는 새 탭에 남고 두 번 눌러 순환한다', async () => {
+  stubApi(() => problem(500, 'X'))
+  const user = userEvent.setup()
+  renderAt('/login')
+  expect(screen.getByLabelText('이메일')).toHaveFocus()
+  screen.getByRole('tab', { name: '로그인' }).focus()
+  await user.keyboard('{ArrowRight}')
+  expect(screen.getByRole('tab', { name: '회원가입' })).toHaveFocus()
+  expect(screen.getByRole('tab', { name: '회원가입' })).toHaveAttribute('aria-selected', 'true')
+  await user.keyboard('{ArrowRight}')
+  expect(screen.getByRole('tab', { name: '로그인' })).toHaveFocus()
+  expect(screen.getByRole('tab', { name: '로그인' })).toHaveAttribute('aria-selected', 'true')
+})
+
+test('점 없는 도메인 이메일(admin@localhost)도 로그인 요청이 나간다', async () => {
+  const fetchMock = stubApi((url) => (url === '/api/v1/auth/login' ? problem(401, 'ERR_LOGIN_FAILED') : problem(500, 'X')))
+  const user = userEvent.setup()
+  renderAt('/login')
+  await user.type(screen.getByLabelText('이메일'), 'admin@localhost')
+  await user.type(screen.getByLabelText('비밀번호'), 'password1')
+  await user.click(screen.getByRole('button', { name: '로그인' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('이메일 또는 비밀번호가 올바르지 않습니다.')
+  expect(JSON.parse(String(callsTo(fetchMock, '/api/v1/auth/login')[0][1]?.body)).email).toBe('admin@localhost')
+})
+
+test('검증 실패 · 409 뒤에는 첫 오류 필드로 포커스를 옮기고 비밀번호 문구는 한 번만 보인다', async () => {
+  stubApi((url) => (url === '/api/v1/members' ? problem(409, 'ERR_EMAIL_DUPLICATED') : problem(500, 'X')))
+  const user = userEvent.setup()
+  renderAt('/login?tab=signup')
+  await user.type(screen.getByLabelText('이메일'), 'a@b.c')
+  await user.type(screen.getByLabelText('비밀번호'), 'short')
+  await user.click(screen.getByRole('button', { name: '회원가입' }))
+  expect(screen.getByLabelText('비밀번호')).toHaveFocus()
+  expect(screen.getAllByText(/72바이트/)).toHaveLength(1)
+  await user.type(screen.getByLabelText('비밀번호'), 'password1')
+  await user.type(screen.getByLabelText('닉네임'), '여행자')
+  screen.getByRole('button', { name: '회원가입' }).focus()
+  await user.click(screen.getByRole('button', { name: '회원가입' }))
+  await screen.findByText('이미 가입된 이메일입니다.')
+  expect(screen.getByLabelText('이메일')).toHaveFocus()
+})
+
+test('가입 뒤 로그인 탭으로 넘어가면 포커스는 비밀번호 입력창에 있다', async () => {
+  stubApi((url) => (url === '/api/v1/members' ? json(201, { memberId: 1, email: 'a@b.c', nickname: 'n' }) : problem(500, 'X')))
+  const user = userEvent.setup()
+  renderAt('/login?tab=signup')
+  await user.type(screen.getByLabelText('이메일'), 'a@b.c')
+  await user.type(screen.getByLabelText('비밀번호'), 'password1')
+  await user.type(screen.getByLabelText('닉네임'), 'n')
+  await user.click(screen.getByRole('button', { name: '회원가입' }))
+  await screen.findByText('가입이 완료됐어요. 로그인해 주세요.')
+  expect(screen.getByLabelText('비밀번호')).toHaveFocus()
+})
+
+test('이메일 · 닉네임 앞뒤 공백은 잘라서 보낸다', async () => {
+  const fetchMock = stubApi((url) => (url === '/api/v1/members' ? problem(409, 'ERR_EMAIL_DUPLICATED') : problem(500, 'X')))
+  const user = userEvent.setup()
+  renderAt('/login?tab=signup')
+  await user.type(screen.getByLabelText('이메일'), '  A@B.C  ')
+  await user.type(screen.getByLabelText('비밀번호'), 'password1')
+  await user.type(screen.getByLabelText('닉네임'), '  여행자  ')
+  await user.click(screen.getByRole('button', { name: '회원가입' }))
+  await screen.findByText('이미 가입된 이메일입니다.')
+  expect(JSON.parse(String(callsTo(fetchMock, '/api/v1/members')[0][1]?.body))).toEqual({ email: 'a@b.c', password: 'password1', nickname: '여행자' })
+})
+
+test('공개 화면의 헤더 로그인 링크로 들어가 로그인하면 원래 경로로 돌아온다', async () => {
+  stubApi((url) => (url === '/api/v1/auth/login' ? json(200, tokens) : url === '/api/v1/members/me' ? json(200, member('USER')) : problem(500, 'X')))
+  const user = userEvent.setup()
+  renderAt('/nowhere?q=1')
+  await user.click(screen.getByRole('link', { name: '로그인' }))
+  expect(screen.getByTestId('where')).toHaveTextContent('/login?redirect=%2Fnowhere%3Fq%3D1')
+  await user.type(screen.getByLabelText('이메일'), 'a@b.c')
+  await user.type(screen.getByLabelText('비밀번호'), 'password1')
+  await user.click(screen.getByRole('button', { name: '로그인' }))
+  expect(await screen.findByText('페이지를 찾을 수 없습니다.')).toBeInTheDocument()
+  expect(screen.getByTestId('where')).toHaveTextContent(/^\/nowhere\?q=1$/)
 })
