@@ -98,7 +98,8 @@ function PolicyEditor({ policy, locked, restarted, reload }: { policy: Policy; l
   // 서버 400 으로 강조한 항목 (키 → 문구). 그 항목을 고치면 지운다.
   const [rejected, setRejected] = useState<FieldErrors>({})
   const [formError, setFormError] = useState<string | null>(null)
-  const [comparing, setComparing] = useState<{ latestVersion: number } | null>(null)
+  // draft 는 검증을 통과한 시점의 스냅샷이다 — 비교 모달과 PUT 본문은 이것으로 만든다 (재조회 사이의 변경이 검증 없이 나가지 않게).
+  const [comparing, setComparing] = useState<{ latestVersion: number; draft: Draft } | null>(null)
   const [activating, setActivating] = useState<PolicyVersion | null>(null)
   const [checking, setChecking] = useState(false)
   const checkingRef = useRef(false)
@@ -126,6 +127,8 @@ function PolicyEditor({ policy, locked, restarted, reload }: { policy: Policy; l
   const errors: FieldErrors = { ...rejected, ...validatePolicy(policy, draft) }
   const warnings = policyWarnings(policy, draft)
   const changes = policyChanges(policy, draft)
+  // 저장 직전 재조회 중에도 편집 · 되돌리기 · 활성화를 막는다.
+  const frozen = locked || checking
   const dirty = changes.length > 0
   // 화면 순서대로 첫 위반 항목 (대상 머리 → 그 대상의 값).
   const firstInvalid = (errs: FieldErrors) => {
@@ -152,12 +155,13 @@ function PolicyEditor({ policy, locked, restarted, reload }: { policy: Policy; l
     setFormError(null)
     const invalid = validatePolicy(policy, draft)
     if (Object.keys(invalid).length > 0) return focusFirst(invalid)
+    const validated = draft
     checkingRef.current = true
     setChecking(true)
     try {
       // 편집하는 사이 다른 곳에서 활성 버전이 바뀌었는지 저장 직전에 다시 본다.
       const latest = await queryClient.fetchQuery({ ...currentPolicyQuery, staleTime: 0 })
-      setComparing({ latestVersion: latest._id })
+      setComparing({ latestVersion: latest._id, draft: validated })
     } catch (e) {
       if (isForbidden(e)) return forbid()
       setFormError(e instanceof ApiError && e.status === 401 ? SESSION_CHANGED : describeApiError(e))
@@ -170,7 +174,7 @@ function PolicyEditor({ policy, locked, restarted, reload }: { policy: Policy; l
   // 서버는 어느 항목이 틀렸는지 알려 주지 않는다 (명세 4-8 응답에 위치가 없다). 직전 정책은 통과한 값이니 이번에 바꾼 항목 · 대상을 강조한다.
   const onRejected = (code: string) => {
     setComparing(null)
-    const marks = rejectedMarks(policy, changes, code)
+    const marks = rejectedMarks(policy, policyChanges(policy, comparing?.draft ?? draft), code)
     setRejected(marks)
     setFormError(code === 'ERR_TARGET_NOT_ALLOWED' ? TARGET_NOT_ALLOWED : POLICY_INVALID)
     focusFirst(marks, false)
@@ -185,7 +189,7 @@ function PolicyEditor({ policy, locked, restarted, reload }: { policy: Policy; l
         label={fieldLabel(f.path)}
         value={value}
         inputMode="decimal"
-        readOnly={locked}
+        readOnly={frozen}
         error={errors[f.key]}
         hint={[warnings[f.key] && `⚠ ${warnings[f.key]}`, fieldHint(f.path, value)].filter(Boolean).join(' · ') || undefined}
         onChange={(e) => change(f, e.target.value)}
@@ -204,9 +208,9 @@ function PolicyEditor({ policy, locked, restarted, reload }: { policy: Policy; l
         {dirty && (
           <Button
             variant="secondary"
-            aria-disabled={locked}
+            aria-disabled={frozen}
             onClick={() => {
-              if (locked) return
+              if (frozen) return
               setDraft({})
               setRejected({})
               setFormError(null)
@@ -254,15 +258,15 @@ function PolicyEditor({ policy, locked, restarted, reload }: { policy: Policy; l
         )
       })}
 
-      <VersionList locked={locked} onActivate={setActivating} />
+      <VersionList locked={frozen} onActivate={setActivating} />
 
       {comparing && (
         <PolicyCompareModal
           baseVersion={policy._id}
           latestVersion={comparing.latestVersion}
-          changes={changes}
-          warnings={Object.keys(warnings).map((key) => ({ path: fields.find((f) => f.key === key)!.path, message: warnings[key] }))}
-          body={policyBody(policy, draft)}
+          changes={policyChanges(policy, comparing.draft)}
+          warnings={Object.entries(policyWarnings(policy, comparing.draft)).map(([key, message]) => ({ path: fields.find((f) => f.key === key)!.path, message }))}
+          body={policyBody(policy, comparing.draft)}
           onRejected={onRejected}
           onSaved={reload}
           onClose={() => setComparing(null)}

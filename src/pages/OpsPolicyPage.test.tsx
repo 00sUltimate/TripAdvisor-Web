@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient } from '@tanstack/react-query'
 import { MemoryRouter, useLocation } from 'react-router-dom'
@@ -459,4 +459,32 @@ test('편집하지 않았으면 활성화 모달에 편집 경고가 없다', as
   const dialog = screen.getByRole('dialog', { name: '정책 v6 을 활성화할까요?' })
   expect(dialog).toHaveTextContent('활성화하면 Agent 가 바로 이 버전으로 판정해요.')
   expect(dialog).not.toHaveTextContent('편집 중인 내용은 사라져요.')
+})
+
+test('저장 직전 재조회 중에는 편집을 막고, 그사이 값이 바뀌어도 비교 모달과 PUT 은 검증한 값 그대로다', async () => {
+  let hold: ((r: Response) => void) | null = null
+  let calls = 0
+  const fetchMock = stubApi({
+    'GET /api/v1/aiops/policies/current': () => (++calls === 1 ? json(200, policy(7)) : new Promise<Response>((r) => (hold = r))),
+    'PUT /api/v1/aiops/policies': () => json(201, { version: 8 }),
+  })
+  const user = userEvent.setup()
+  renderAt()
+  await edit(user, await screen.findByLabelText('최대 태스크 (개)'), '5')
+  await user.click(saveButton())
+  await waitFor(() => expect(hold).not.toBeNull())
+  expect(maxCount()).toHaveAttribute('readonly')
+  expect(screen.getByRole('button', { name: '되돌리기' })).toHaveAttribute('aria-disabled', 'true')
+  expect(screen.getByRole('button', { name: 'v6 활성화' })).toHaveAttribute('aria-disabled', 'true')
+  await user.click(screen.getByRole('button', { name: '되돌리기' }))
+  // readOnly 를 우회한 변경 (예: 막기 전 렌더에서 온 입력) 도 검증한 값을 바꾸지 못한다.
+  fireEvent.change(maxCount(), { target: { value: '' } })
+  hold!(json(200, policy(7)))
+  const dialog = await screen.findByRole('dialog')
+  const row = within(dialog).getAllByRole('row')[1]
+  expect(within(row).getAllByRole('cell').map((c) => c.textContent)).toEqual(['targets › ecs:was-api › maxCount', '6', '5'])
+  await user.click(within(dialog).getByRole('button', { name: '새 버전으로 저장' }))
+  expect(await screen.findByText('새 정책 버전을 저장하고 활성화했어요.')).toBeInTheDocument()
+  const [, init] = callsTo(fetchMock, 'PUT /api/v1/aiops/policies')[0]
+  expect(JSON.parse(String(init?.body)).targets['ecs:was-api'].maxCount).toBe(5)
 })
