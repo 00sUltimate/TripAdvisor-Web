@@ -2180,6 +2180,87 @@ button:disabled {
   line-height: 1.55;
 }
 
+/* S08 정책 설정 */
+.policy-title {
+  margin: 0;
+  font-size: 19px;
+  letter-spacing: -0.035em;
+}
+
+.policy-reload {
+  flex-wrap: wrap;
+  margin: 0;
+}
+
+.policy-reload span {
+  margin-right: auto;
+}
+
+.policy-bar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 16px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.policy-bar p {
+  margin: 0 auto 0 0;
+  color: var(--color-muted);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.policy-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 14px;
+}
+
+.policy-target.is-invalid {
+  border-color: var(--color-danger-600);
+  box-shadow: inset 4px 0 0 var(--color-danger-600);
+}
+
+.policy-rule {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 14px 16px 16px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+}
+
+.policy-rule legend {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 0 6px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.policy-direction {
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.policy-moved {
+  margin: 0 0 12px;
+}
+
+.policy-diff td:first-child {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 @media (max-width: 900px) {
   .aiops-metrics {
     grid-template-columns: repeat(3, minmax(0, 1fr));

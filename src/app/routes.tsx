@@ -5,15 +5,13 @@ import ExplorePage from '../pages/ExplorePage'
 import LoginPage from '../pages/LoginPage'
 import OpsDashboardPage from '../pages/OpsDashboardPage'
 import OpsDecisionPage from '../pages/OpsDecisionPage'
+import OpsPolicyPage from '../pages/OpsPolicyPage'
 import PlaceDetailPage from '../pages/PlaceDetailPage'
 import PlanDetailPage from '../pages/PlanDetailPage'
 import PlanEditPage from '../pages/PlanEditPage'
 import PlansPage from '../pages/PlansPage'
 import { OpsShell, TravelShell } from './shells'
 
-const placeholder = (title: string) => <h1 className="p-6 text-2xl font-bold text-ink">{title}</h1>
-
-// /ops/policies 의 본문은 자리만 잡아 둔다 (#9 에서 교체).
 // designPreview 가 null 이면 (운영 빌드) /_design 을 등록하지 않아 404 가 된다.
 export function appRoutes(designPreview: ReactNode | null): RouteObject[] {
   return [
@@ -43,7 +41,7 @@ export function appRoutes(designPreview: ReactNode | null): RouteObject[] {
           children: [
             { path: '/ops', element: <OpsDashboardPage /> },
             { path: '/ops/decisions/:decisionId', element: <OpsDecisionPage /> },
-            { path: '/ops/policies', element: placeholder('정책 설정') },
+            { path: '/ops/policies', element: <OpsPolicyPage /> },
           ],
         },
       ],

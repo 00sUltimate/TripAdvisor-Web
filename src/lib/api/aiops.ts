@@ -109,6 +109,30 @@ export interface Page<T> {
   totalCount: number
 }
 
+// aiops_policies 문서 (명세 4-2). 화면은 숫자 값만 고치고, 모르는 필드는 그대로 다시 보낸다.
+export interface PolicyRule {
+  direction?: string
+  [key: string]: unknown
+}
+export interface PolicyTarget {
+  rules?: Record<string, PolicyRule>
+  [key: string]: unknown
+}
+export interface Policy {
+  _id: number
+  aiCallsPerHourLimit: number
+  targets: Record<string, PolicyTarget>
+  createdBy?: number | null
+  createdAt: string
+  [key: string]: unknown
+}
+export interface PolicyVersion {
+  version: number
+  createdBy?: number | null
+  createdAt: string
+  active: boolean
+}
+
 export interface CallOptions {
   method?: string
   body?: unknown
@@ -185,6 +209,15 @@ const decisionShape = shape({
 })
 const point: Check = (p) => Array.isArray(p) && p.length === 2 && num(p[0]) && nullable(num)(p[1])
 const metricsShape = shape({ series: arrayOf(shape({ name: str, points: arrayOf(point) })) })
+const recordOf = (c: Check): Check => (v) => obj(v) && Object.values(v).every(c)
+const policyShape = shape({
+  _id: num,
+  aiCallsPerHourLimit: num,
+  targets: recordOf((t) => obj(t) && optional(recordOf(shape({ direction: optional(str) })))(t.rules)),
+  createdBy: optional(num),
+  createdAt: str,
+})
+const policyVersionShape = shape({ version: num, createdBy: optional(num), createdAt: str, active: bool })
 const pageOf = (item: Check): Check => shape({ items: arrayOf(item) })
 
 function expectShape<T>(value: T, ok: Check): T {
@@ -220,3 +253,14 @@ export const postDecisionCommand = (decisionId: string, command: DecisionCommand
   call<unknown>(`${BASE}/decisions/${decisionId}/${command}`, { method: 'POST', body: comment.trim() ? { comment: comment.trim() } : {} })
 
 export const putMode = (mode: ExecutionMode) => call<unknown>(`${BASE}/mode`, { method: 'PUT', body: { mode } })
+
+// shortcut: 버전 목록은 첫 페이지 (최근 20개) 만 받는다, 그보다 오래된 버전으로 되돌릴 일이 생기면 페이지를 넘긴다.
+export const fetchPolicyVersions = async (signal?: AbortSignal) =>
+  expectShape(await call<Page<PolicyVersion>>(`${BASE}/policies?page=0&size=${AIOPS_PAGE_SIZE}`, { signal }), pageOf(policyVersionShape))
+
+export const fetchCurrentPolicy = async (signal?: AbortSignal) => expectShape(await call<Policy>(`${BASE}/policies/current`, { signal }), policyShape)
+
+// 201 이면 새 버전이 만들어져 활성화됐다 (명세 4-7). 본문은 정책 전체이고 mode 는 싣지 않는다.
+export const putPolicy = (body: Record<string, unknown>) => call<unknown>(`${BASE}/policies`, { method: 'PUT', body })
+
+export const activatePolicy = (version: number) => call<unknown>(`${BASE}/policies/${version}/activate`, { method: 'POST' })
