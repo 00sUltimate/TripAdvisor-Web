@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/authContext'
-import type { ExecutionMode } from '../lib/api/endpoints'
+import { ModeControl } from '../features/aiops/ModeControl'
 import { OpsLayout } from '../layouts/OpsLayout'
 import { TravelLayout } from '../layouts/TravelLayout'
 import { useToast } from '../ui/useToast'
@@ -48,11 +48,8 @@ export function TravelShell() {
 
 export function OpsShell() {
   const { member } = useAuth()
-  // shortcut: 실행 모드는 화면 로컬 state 라 새로고침하면 DRY_RUN 으로 돌아간다,
-  // #8 에서 GET /api/v1/aiops/status · PUT /api/v1/aiops/mode 로 바꾼다.
-  const [mode, setMode] = useState<ExecutionMode>('DRY_RUN')
   return (
-    <OpsLayout member={member} mode={mode} onModeChange={setMode}>
+    <OpsLayout member={member} modeControl={<ModeControl />}>
       <Outlet />
     </OpsLayout>
   )

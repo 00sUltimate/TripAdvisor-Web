@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react'
-import { useRoutes } from 'react-router-dom'
+import { useLocation, useRoutes } from 'react-router-dom'
+import { ErrorBoundary } from './app/ErrorBoundary'
 import { appRoutes } from './app/routes'
 
 // 미리보기 모듈(JS · CSS)이 운영 번들에 들어가지 않도록 DEV 분기 안에서만 동적 import 한다.
@@ -13,5 +14,6 @@ const routes = appRoutes(
 )
 
 export default function App() {
-  return useRoutes(routes)
+  const { pathname } = useLocation()
+  return <ErrorBoundary resetKey={pathname}>{useRoutes(routes)}</ErrorBoundary>
 }
