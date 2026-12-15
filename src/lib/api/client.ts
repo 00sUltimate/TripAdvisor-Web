@@ -121,20 +121,25 @@ const clearIfSession = () => {
 
 export async function apiFetch<T>(path: string, options: Options = {}): Promise<T> {
   const sentAccess = tokenStore.getAccess()
+  const epoch = tokenStore.getEpoch()
+  // 요청을 보낸 뒤 세션이 바뀌었으면 (로그인 · clear) 이 401 은 옛 세션의 것이다. refresh · 새 세션 토큰으로 재시도 ·
+  // clear 를 하지 않고 오류를 그대로 던진다 — 예: 옛 logout 이 새 refresh 토큰을 실어 새 세션을 폐기하는 것을 막는다.
+  const sameSession = () => tokenStore.getEpoch() === epoch
   try {
     return await request<T>(path, options)
   } catch (e) {
-    if (!options.auth || !isExpired(e)) throw e
+    if (!options.auth || !isExpired(e) || !sameSession()) throw e
     if (!tokenStore.getRefresh()) {
       clearIfSession() // 갱신할 수단이 없다 — 세션이 끝났음을 구독자에게 알린다.
       throw e
     }
-    // 그사이 다른 refresh 로 access 가 바뀌었으면 refresh 없이 바로 재시도한다.
+    // 그사이 같은 세션의 다른 refresh 로 access 가 바뀌었으면 refresh 없이 바로 재시도한다.
+    // refreshSession 은 진행 중에 세션이 바뀌면 스스로 거절하므로 재시도 전에 다시 볼 필요가 없다.
     if (tokenStore.getAccess() === sentAccess) await refreshSession()
     try {
       return await request<T>(path, options)
     } catch (e2) {
-      if (isExpired(e2)) clearIfSession()
+      if (isExpired(e2) && sameSession()) clearIfSession()
       throw e2
     }
   }

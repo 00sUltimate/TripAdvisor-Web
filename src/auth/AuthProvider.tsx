@@ -64,7 +64,8 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
     try {
       me = await getMe()
     } catch (e) {
-      tokenStore.clear()
+      // 그사이 다른 로그인이 시작 · 완료됐으면 지금 저장된 세션은 이 로그인의 것이 아니다 — 지우지 않는다.
+      if (tokenStore.getEpoch() === epoch) tokenStore.clear()
       throw e
     }
     if (tokenStore.getEpoch() !== epoch) throw aborted()
@@ -73,12 +74,16 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const logout = useCallback(async () => {
+    const epoch = tokenStore.getEpoch()
+    const sentRefresh = tokenStore.getRefresh()
     try {
-      if (tokenStore.getRefresh()) await logoutApi()
+      if (sentRefresh) await logoutApi()
     } catch (e) {
       console.warn('logout request failed; clearing local session', e)
     } finally {
-      tokenStore.clear()
+      // 요청을 기다리는 사이 새 로그인이 성공해 토큰이 바뀌었으면 그 세션은 지우지 않는다 (서버에는 옛 refresh 토큰으로
+      // logout 이 갔으므로 옛 세션만 폐기된다). 로그인이 실패해 epoch 만 바뀌었으면 토큰이 그대로라 원래 세션을 지운다.
+      if (tokenStore.getEpoch() === epoch || tokenStore.getRefresh() === sentRefresh) tokenStore.clear()
     }
   }, [])
 

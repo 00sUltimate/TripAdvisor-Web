@@ -337,3 +337,93 @@ test('복원 refresh 가 로그인 뒤에 늦게 401 로 거부돼도 새 로그
   expect(tokenStore.getRefresh()).toBe('r-B')
   expect(cleared).not.toHaveBeenCalled()
 })
+
+test('logout 요청이 느린 사이 새 로그인이 끝나면 logout 은 새 세션을 지우지 않는다', async () => {
+  tokenStore.set({ accessToken: 'a-A', refreshToken: 'r-A' })
+  let release!: () => void
+  const gate = new Promise<void>((r) => { release = r })
+  const logoutBodies: string[] = []
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+    if (url === '/api/v1/auth/logout') {
+      logoutBodies.push(String(init.body))
+      await gate
+      return new Response(null, { status: 204 })
+    }
+    if (url === '/api/v1/auth/login') return json(200, { accessToken: 'a-B', refreshToken: 'r-B' })
+    return json(200, { ...me('USER'), nickname: 'B' })
+  }))
+  const cleared = vi.fn()
+  const off = tokenStore.subscribeClear(cleared)
+  render(<QueryClientProvider client={new QueryClient()}><AuthProvider><Grab /></AuthProvider></QueryClientProvider>)
+  const out = box.auth!.logout()
+  await act(() => box.auth!.login('a@b.c', 'pw'))
+  await act(async () => {
+    release()
+    await out
+  })
+  off()
+  expect(logoutBodies).toEqual([JSON.stringify({ refreshToken: 'r-A' })]) // 서버에는 옛 세션 폐기만 간다
+  expect(screen.getByText('authenticated')).toBeInTheDocument()
+  expect(tokenStore.getRefresh()).toBe('r-B')
+  expect(tokenStore.getAccess()).toBe('a-B')
+  expect(cleared).not.toHaveBeenCalled()
+})
+
+test('logout 요청 중 다른 로그인이 실패해 epoch 만 바뀌어도 logout 은 원래 세션을 지운다', async () => {
+  localStorage.setItem('endlesstrip.refreshToken', 'r-A')
+  let release!: () => void
+  const gate = new Promise<void>((r) => { release = r })
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url === '/api/v1/auth/refresh') return json(200, { accessToken: 'a-A', refreshToken: 'r-A1' })
+    if (url === '/api/v1/auth/logout') {
+      await gate
+      return new Response(null, { status: 204 })
+    }
+    if (url === '/api/v1/auth/login') return json(401, { code: 'ERR_LOGIN_FAILED' })
+    return json(200, { ...me('USER'), nickname: 'A' })
+  }))
+  render(<QueryClientProvider client={new QueryClient()}><AuthProvider><Grab /></AuthProvider></QueryClientProvider>)
+  await screen.findByText('authenticated')
+  const out = box.auth!.logout()
+  await expect(box.auth!.login('b', 'bad')).rejects.toMatchObject({ code: 'ERR_LOGIN_FAILED' })
+  await act(async () => {
+    release()
+    await out
+  })
+  expect(screen.getByText('anonymous')).toBeInTheDocument()
+  expect(tokenStore.getRefresh()).toBeNull()
+  expect(tokenStore.getAccess()).toBeNull()
+})
+
+test('B 로그인의 getMe 가 느린 사이 C 로그인이 끝나면 B 의 getMe 실패가 C 세션을 지우지 않는다', async () => {
+  let release!: () => void
+  const gate = new Promise<void>((r) => { release = r })
+  let logins = 0
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+    if (url === '/api/v1/auth/login') {
+      logins += 1
+      return json(200, logins === 1 ? { accessToken: 'a-B', refreshToken: 'r-B' } : { accessToken: 'a-C', refreshToken: 'r-C' })
+    }
+    if ((init.headers as Record<string, string>).Authorization === 'Bearer a-B') {
+      await gate
+      return json(500, { code: 'ERR_INTERNAL' })
+    }
+    return json(200, { ...me('USER'), nickname: 'C' })
+  }))
+  const cleared = vi.fn()
+  const off = tokenStore.subscribeClear(cleared)
+  render(<QueryClientProvider client={new QueryClient()}><AuthProvider><Grab /></AuthProvider></QueryClientProvider>)
+  const b = box.auth!.login('b', 'pw').catch((e: unknown) => e)
+  await vi.waitFor(() => expect(tokenStore.getRefresh()).toBe('r-B'))
+  await act(() => box.auth!.login('c', 'pw'))
+  await act(async () => {
+    release()
+    await b
+  })
+  off()
+  expect(await b).toMatchObject({ status: 500 })
+  expect(screen.getByText('authenticated')).toBeInTheDocument()
+  expect(box.auth!.member?.nickname).toBe('C')
+  expect(tokenStore.getRefresh()).toBe('r-C')
+  expect(cleared).not.toHaveBeenCalled()
+})

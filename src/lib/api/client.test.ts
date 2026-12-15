@@ -274,3 +274,63 @@ test('login 응답 형태가 틀리면 ERR_UNKNOWN 으로 실패한다', async (
   const e = await caught(login('a@b.c', 'pw'))
   expect(e).toMatchObject({ status: 200, code: 'ERR_UNKNOWN' })
 })
+
+// 계정 A 로 보낸 logout 이 응답을 기다리는 사이 B 로그인이 시작 (invalidate) 또는 완료 (set) 된 뒤 401 을 받는 상황.
+for (const [label, switchToB] of [
+  ['로그인 완료 (토큰 교체)', () => { tokenStore.invalidate(); tokenStore.set({ accessToken: 'a-B', refreshToken: 'r-B' }) }],
+  ['로그인 시작 (invalidate 만)', () => tokenStore.invalidate()],
+] as const) {
+  test(`세션이 바뀐 뒤 받은 401 은 refresh · 재시도 · clear 를 하지 않는다 — ${label}`, async () => {
+    let release!: () => void
+    const gate = new Promise<void>((r) => { release = r })
+    const sent: string[] = []
+    const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+      if (url === '/api/v1/auth/refresh') return json(200, tokens('x'))
+      sent.push(`${(init.headers as Record<string, string>).Authorization ?? '-'} ${String(init.body)}`)
+      if (sent.length === 1) {
+        await gate
+        return unauthorized()
+      }
+      return new Response(null, { status: 204 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const cleared = vi.fn()
+    const off = tokenStore.subscribeClear(cleared)
+    const before = { access: tokenStore.getAccess(), refresh: tokenStore.getRefresh() }
+    const p = caught(logout())
+    await vi.waitFor(() => expect(sent).toHaveLength(1))
+    switchToB()
+    const after = { access: tokenStore.getAccess(), refresh: tokenStore.getRefresh() }
+    release()
+    const e = await p
+    off()
+    expect(e.code).toBe('ERR_UNAUTHORIZED')
+    expect(sent).toEqual([`Bearer ${before.access} ${JSON.stringify({ refreshToken: before.refresh })}`])
+    expect(fetchMock.mock.calls.filter((c) => c[0] === '/api/v1/auth/refresh')).toHaveLength(0)
+    expect(cleared).not.toHaveBeenCalled()
+    expect({ access: tokenStore.getAccess(), refresh: tokenStore.getRefresh() }).toEqual(after)
+  })
+}
+
+test('refresh 뒤 재시도가 느린 사이 다른 계정으로 로그인하면 재시도의 401 로 새 세션을 지우지 않는다', async () => {
+  let release!: () => void
+  const gate = new Promise<void>((r) => { release = r })
+  let attempts = 0
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url === '/api/v1/auth/refresh') return json(200, tokens('new'))
+    attempts += 1
+    if (attempts === 2) await gate
+    return unauthorized()
+  }))
+  const cleared = vi.fn()
+  const off = tokenStore.subscribeClear(cleared)
+  const p = caught(apiFetch('/x', { auth: true }))
+  await vi.waitFor(() => expect(attempts).toBe(2))
+  tokenStore.invalidate()
+  tokenStore.set({ accessToken: 'a-B', refreshToken: 'r-B' })
+  release()
+  expect((await p).code).toBe('ERR_UNAUTHORIZED')
+  off()
+  expect(cleared).not.toHaveBeenCalled()
+  expect(tokenStore.getRefresh()).toBe('r-B')
+})
