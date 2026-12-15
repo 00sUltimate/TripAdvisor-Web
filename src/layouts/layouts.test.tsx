@@ -29,3 +29,15 @@ test('OpsLayout은 실행 모드 변경을 props로 전달한다', async () => {
   expect(onModeChange).toHaveBeenCalledWith('AUTO')
   expect(screen.getByRole('link', { name: '정책 설정' })).toHaveAttribute('href', '/ops/policies')
 })
+
+test('TravelLayout 의 로그인 링크는 현재 위치를 redirect 로 달고, / 와 /login 에서는 붙이지 않는다', () => {
+  const at = (path: string) => {
+    const { unmount } = render(<MemoryRouter initialEntries={[path]}><TravelLayout member={null} onLogout={() => {}}>내용</TravelLayout></MemoryRouter>)
+    const href = screen.getByRole('link', { name: '로그인' }).getAttribute('href')
+    unmount()
+    return href
+  }
+  expect(at('/plans?x=1')).toBe('/login?redirect=%2Fplans%3Fx%3D1')
+  expect(at('/')).toBe('/login')
+  expect(at('/login?tab=signup')).toBe('/login')
+})
