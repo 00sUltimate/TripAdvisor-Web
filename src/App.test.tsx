@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, useMutation } from '@tanstack/react-query'
 import { StrictMode } from 'react'
@@ -47,25 +47,25 @@ function signedInAs(role: 'USER' | 'ADMIN') {
 beforeEach(() => tokenStore.clear())
 afterEach(() => vi.unstubAllGlobals())
 
-test('홈에서 제목과 지역 개수를 보여 준다', async () => {
+test('홈 (/) 은 관광지 탐색 화면이고 지역 선택지를 /api/v1/areas 에서 받는다', async () => {
   const areas = [{ areaCode: 11, name: '서울', sigungus: [] }, { areaCode: 26, name: '부산', sigungus: [] }]
-  const fetchMock = vi.fn().mockImplementation(() => new Response(JSON.stringify({ items: areas })))
+  const fetchMock = vi.fn().mockImplementation((url: string) =>
+    new Response(JSON.stringify(url === '/api/v1/areas' ? { items: areas } : { items: [], page: 0, size: 20, totalCount: 0 })))
   vi.stubGlobal('fetch', fetchMock)
   renderAt('/')
-  expect(screen.getByRole('heading', { name: 'Endless Trip' })).toBeInTheDocument()
-  expect(screen.getByText('불러오는 중').closest('[role="status"]')).toBeInTheDocument()
-  expect(await screen.findByText('지역 2개')).toBeInTheDocument()
-  expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/areas')
+  expect(screen.getByRole('heading', { name: '다음 여행지를 발견해 보세요' })).toBeInTheDocument()
+  expect(await screen.findByRole('option', { name: '부산' })).toBeInTheDocument()
+  expect(fetchMock.mock.calls.map((c) => c[0])).toContain('/api/v1/areas')
 })
 
 test('지역 조회가 실패하면 오류 배너를 보이고 다시 시도할 수 있다', async () => {
   const fetchMock = vi.fn().mockImplementation(() => new Response('', { status: 500 }))
   vi.stubGlobal('fetch', fetchMock)
   renderAt('/')
-  expect(await screen.findByText('지역을 불러오지 못했습니다.')).toBeInTheDocument()
-  fetchMock.mockImplementation(() => new Response(JSON.stringify({ items: [] })))
-  await userEvent.click(screen.getByRole('button', { name: '다시 시도' }))
-  expect(await screen.findByText('지역 0개')).toBeInTheDocument()
+  const banner = (await screen.findByText('지역 목록을 불러오지 못했어요.')).closest<HTMLElement>('[role="alert"]')!
+  fetchMock.mockImplementation(() => new Response(JSON.stringify({ items: [{ areaCode: 11, name: '서울', sigungus: [] }] })))
+  await userEvent.click(within(banner).getByRole('button', { name: '다시 시도' }))
+  expect(await screen.findByRole('option', { name: '서울' })).toBeInTheDocument()
 })
 
 test('없는 경로는 404 안내를 보여 준다', () => {
