@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
@@ -18,6 +18,7 @@ import {
   nextDecision,
   observeProgress,
   parseDecisionId,
+  pendingRollback,
   STATE_MOVED,
   type ActionSpec,
 } from '../features/aiops/aiopsModel'
@@ -46,8 +47,7 @@ function DecisionPage({ decisionId }: { decisionId: string | null }) {
   const navigate = useNavigate()
   const toast = useToast()
   const decision = useQuery({
-    queryKey: ['aiops', 'decision', decisionId],
-    queryFn: ({ signal }) => fetchDecision(decisionId!, signal),
+    ...decisionQuery(decisionId!),
     enabled: decisionId !== null,
     // 대기 · 진행 중인 결정은 Agent 가 상태를 바꾼다 — 대시보드와 같은 주기로 새로 받는다.
     refetchInterval: (q) => (q.state.data && ACTIVE_STATUSES.includes(q.state.data.status) ? REFRESH_MS : false),
@@ -81,20 +81,44 @@ function DecisionPage({ decisionId }: { decisionId: string | null }) {
           <Skeleton height="240px" />
         </div>
       ) : (
-        <DecisionView decisionId={decisionId} decision={data} onExpire={decision.refetch} />
+        <DecisionView decisionId={decisionId} decision={data} refresh={decision.refetch} />
       )}
     </div>
   )
 }
 
-function DecisionView({ decisionId, decision, onExpire }: { decisionId: string; decision: Decision; onExpire: () => unknown }) {
+const decisionQuery = (decisionId: string) => ({
+  queryKey: ['aiops', 'decision', decisionId],
+  queryFn: ({ signal }: { signal: AbortSignal }) => fetchDecision(decisionId, signal),
+})
+const decisionsQuery = {
+  queryKey: ['aiops', 'decisions'],
+  queryFn: ({ signal }: { signal: AbortSignal }) => fetchDecisions(signal),
+} as const
+
+function DecisionView({ decisionId, decision, refresh }: { decisionId: string; decision: Decision; refresh: () => unknown }) {
   const [confirming, setConfirming] = useState<ActionSpec | null>(null)
   const [runbook, setRunbook] = useState(false)
   const [moved, setMoved] = useState(0)
   const toast = useToast()
   const headingRef = useRef<HTMLHeadingElement>(null)
   const { status } = decision
-  const actions = decisionActions(decision)
+  // 롤백 202 뒤에도 원 결정은 롤백이 끝날 때까지 SUCCEEDED 다 — 목록의 진행 중 롤백으로 판정하고, 그동안 둘 다 새로 받는다.
+  const rollbackable = status === 'SUCCEEDED' && decision.kind === 'ACTION'
+  const decisions = useQuery({
+    ...decisionsQuery,
+    enabled: rollbackable,
+    refetchInterval: (q) => (pendingRollback(q.state.data?.items, decisionId) ? REFRESH_MS : false),
+  })
+  const rollingBack = rollbackable ? pendingRollback(decisions.data?.items, decisionId) : undefined
+  useQuery({ ...decisionQuery(decisionId), enabled: rollingBack !== undefined, refetchInterval: REFRESH_MS })
+  // 목록에서 롤백이 끝났는데 원 결정은 아직 SUCCEEDED 로 들고 있으면 한 번 더 받아 최종 상태를 맞춘다.
+  const wasRollingBack = useRef(false)
+  useEffect(() => {
+    if (wasRollingBack.current && !rollingBack && rollbackable) refresh()
+    wasRollingBack.current = rollingBack !== undefined
+  }, [rollingBack, rollbackable, refresh])
+  const actions = decisionActions(decision).filter((a) => !(rollingBack && a.command === 'rollback'))
   // 확인 모달이 열린 사이 갱신으로 그 조치를 더 할 수 없게 되면 모달을 닫고 알린다 (렌더 중 state 조정).
   if (confirming && !actions.some((a) => a.command === confirming.command)) {
     setConfirming(null)
@@ -111,8 +135,8 @@ function DecisionView({ decisionId, decision, onExpire }: { decisionId: string; 
   // 만료 시각이 지나면 한 번 새로 받는다 (Agent 가 EXPIRED 로 바꿨을 것이다).
   const expired = remaining !== null && remaining <= 0
   useEffect(() => {
-    if (expired) onExpire()
-  }, [expired, onExpire])
+    if (expired) refresh()
+  }, [expired, refresh])
 
   // 조치 뒤 상태가 바뀌어 누른 버튼이 사라지면 포커스가 body 로 떨어진다 — 결정 제목으로 옮긴다.
   const lastStatus = useRef(status)
@@ -170,6 +194,12 @@ function DecisionView({ decisionId, decision, onExpire }: { decisionId: string; 
         <div className="aiops-result">
           <p>{RESULT_TEXT[status]}</p>
           {status === 'ESCALATED' && <NextDecisionLink decisionId={decisionId} />}
+          {rollingBack && (
+            <p>
+              {'롤백 진행 중 · 롤백 결정 '}
+              <Link to={`/ops/decisions/${rollingBack.decisionId}`}>{rollingBack.decisionId}</Link>
+            </p>
+          )}
         </div>
       )}
 
@@ -188,7 +218,7 @@ function DecisionView({ decisionId, decision, onExpire }: { decisionId: string; 
           ))}
         </ol>
       </section>
-      <Metrics decisionId={decisionId} markerMs={decidedAt(decision)} />
+      <Metrics decisionId={decisionId} status={status} live={running} markerMs={decidedAt(decision)} />
       <section className="aiops-card" aria-labelledby="aiops-raw-title">
         <h2 id="aiops-raw-title">AI 입력 · 출력 원문</h2>
         <details>
@@ -272,8 +302,14 @@ function Reasoning({ decision }: { decision: Decision }) {
   )
 }
 
-function Metrics({ decisionId, markerMs }: { decisionId: string; markerMs: number | null }) {
-  const metrics = useQuery({ queryKey: ['aiops', 'metrics', decisionId], queryFn: ({ signal }) => fetchDecisionMetrics(decisionId, signal) })
+function Metrics({ decisionId, status, live, markerMs }: { decisionId: string; status: string; live: boolean; markerMs: number | null }) {
+  // 관찰 구간 동안은 결정과 같은 주기로 받고, 상태가 바뀌면 (종결 포함) key 가 바뀌어 한 번 더 받는다. 그동안 이전 차트를 그대로 둔다.
+  const metrics = useQuery({
+    queryKey: ['aiops', 'metrics', decisionId, status],
+    queryFn: ({ signal }) => fetchDecisionMetrics(decisionId, signal),
+    placeholderData: keepPreviousData,
+    refetchInterval: live ? REFRESH_MS : false,
+  })
   return (
     <section className="aiops-card" aria-labelledby="aiops-metrics-title">
       <h2 id="aiops-metrics-title">결정 구간 지표</h2>
@@ -293,7 +329,7 @@ function Metrics({ decisionId, markerMs }: { decisionId: string; markerMs: numbe
 
 // 재진단 결정 링크 (명세 S07 완료 상태). 재진단 이벤트의 escalatedFrom 으로 찾는다 (aiopsModel.nextDecision).
 function NextDecisionLink({ decisionId }: { decisionId: string }) {
-  const list = useQuery({ queryKey: ['aiops', 'decisions'], queryFn: ({ signal }) => fetchDecisions(signal) })
+  const list = useQuery(decisionsQuery)
   const events = useQuery(recentEventsQuery)
   // 이벤트 조회가 끝나기 전 (또는 실패) 에는 추정으로 잘못 잇지 않도록 기다린다. 실패면 추정을 쓴다.
   const next = list.data && !events.isPending && nextDecision(list.data.items, events.data?.items ?? [], decisionId)

@@ -116,6 +116,12 @@ export function nextDecision(list: DecisionSummary[], events: AiopsEvent[], deci
 
 export const ACTIVE_STATUSES: readonly string[] = ['PENDING_APPROVAL', 'APPROVED', 'RUNNING', 'MANUAL_ACTION_REQUIRED']
 
+// 이 결정을 되돌리는 중인 롤백 결정. 로컬 플래그가 아니라 목록으로 판정해야 새로고침 뒤에도 같다.
+// shortcut: 목록 첫 페이지 (최신 20건) 에서만 찾는다, 롤백 뒤 결정이 20건 넘게 쌓이면 놓친다 — 원 결정에 롤백 id 가 실리면 그것으로 바꾼다.
+export function pendingRollback(list: DecisionSummary[] | undefined, decisionId: string): DecisionSummary | undefined {
+  return list?.find((d) => d.rollbackOf === decisionId && ACTIVE_STATUSES.includes(d.status))
+}
+
 export const STEP_LABELS: Record<string, string> = {
   DETECTED: '감지',
   AI_REQUESTED: 'AI 요청',

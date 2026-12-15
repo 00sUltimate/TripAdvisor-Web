@@ -401,3 +401,63 @@ test('차트: 수집 공백 (null) 에서 선을 끊고, 점 1개 지표는 점�
   const labels = [...waiting.querySelectorAll('.aiops-chart-grid text')].map((t) => t.textContent)
   expect(new Set(labels).size).toBe(labels.length)
 })
+
+test('진행 중에는 지표도 결정과 같은 주기로 새로 받고, 종결로 바뀌면 한 번 더 받는다', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  const applied = { at: new Date(Date.now() - 60_000).toISOString(), step: 'APPLIED' }
+  let current = decision('RUNNING', { timeline: [...decision('RUNNING').timeline, applied] })
+  const fetchMock = stubApi(detailRoute(() => current))
+  renderAt(`/ops/decisions/${ID}`)
+  await screen.findByRole('img', { name: /WAS 응답 p95/ })
+  const metricsCalls = () => callsTo(fetchMock, `GET /api/v1/aiops/decisions/${ID}/metrics`).length
+  const first = metricsCalls()
+  await act(() => vi.advanceTimersByTimeAsync(30_500))
+  await waitFor(() => expect(metricsCalls()).toBe(first + 1))
+  current = decision('SUCCEEDED', { timeline: current.timeline })
+  await act(() => vi.advanceTimersByTimeAsync(30_000))
+  expect(await screen.findByText('관찰 구간에서 지표가 회복되어 조치가 성공했어요.')).toBeInTheDocument()
+  await waitFor(() => expect(metricsCalls()).toBe(first + 2))
+  // 종결 뒤로는 더 받지 않는다.
+  await act(() => vi.advanceTimersByTimeAsync(90_000))
+  expect(metricsCalls()).toBe(first + 2)
+})
+
+test('롤백 202 뒤: 원 결정이 ROLLED_BACK 이 될 때까지 롤백 진행 중과 롤백 결정 링크를 보이고 [롤백] 을 숨긴다', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  const RB = 'D-20261224-0020'
+  let current = decision('SUCCEEDED')
+  let items: DecisionSummary[] = []
+  stubApi({
+    ...detailRoute(() => current),
+    'GET /api/v1/aiops/decisions': () => json(200, { items, page: 0, size: 20, totalCount: items.length }),
+    [`POST /api/v1/aiops/decisions/${ID}/rollback`]: () => {
+      items = [{ ...summary(RB, new Date().toISOString(), 'RUNNING'), kind: 'ROLLBACK', rollbackOf: ID }]
+      return json(202, { status: 'RUNNING' })
+    },
+  })
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+  renderAt(`/ops/decisions/${ID}`)
+  await user.click(await screen.findByRole('button', { name: '롤백' }))
+  await user.click(within(screen.getByRole('dialog', { name: '조치를 롤백할까요?' })).getByRole('button', { name: '롤백' }))
+  expect(await screen.findByText(/롤백 진행 중/)).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: RB })).toHaveAttribute('href', `/ops/decisions/${RB}`)
+  expect(screen.queryByRole('button', { name: '롤백' })).not.toBeInTheDocument()
+  // 롤백이 끝나면 Agent 가 원 결정을 ROLLED_BACK 으로 닫는다.
+  items = [{ ...items[0], status: 'SUCCEEDED' }]
+  current = decision('ROLLED_BACK')
+  await act(() => vi.advanceTimersByTimeAsync(30_500))
+  expect(await screen.findByText('조치를 조치 전 값으로 되돌렸어요.')).toBeInTheDocument()
+  expect(screen.queryByText(/롤백 진행 중/)).not.toBeInTheDocument()
+})
+
+test('새로 들어와도 목록에 진행 중인 롤백이 있으면 [롤백] 대신 롤백 진행 중을 보인다', async () => {
+  const RB = 'D-20261224-0020'
+  stubApi({
+    ...detailRoute(() => decision('SUCCEEDED')),
+    'GET /api/v1/aiops/decisions': () => json(200, { items: [{ ...summary(RB, new Date().toISOString(), 'RUNNING'), kind: 'ROLLBACK', rollbackOf: ID }], page: 0, size: 20, totalCount: 1 }),
+  })
+  renderAt(`/ops/decisions/${ID}`)
+  expect(await screen.findByRole('link', { name: RB })).toBeInTheDocument()
+  expect(screen.getByText(/롤백 진행 중/)).toBeInTheDocument()
+  expect(visibleButtons()).toEqual([])
+})
