@@ -285,3 +285,31 @@ test('공개 화면의 헤더 로그인 링크로 들어가 로그인하면 원�
   expect(await screen.findByText('페이지를 찾을 수 없습니다.')).toBeInTheDocument()
   expect(screen.getByTestId('where')).toHaveTextContent(/^\/nowhere\?q=1$/)
 })
+
+test('가입 응답을 기다리다 폼을 떠나 다른 계정으로 로그인하면, 늦은 가입 응답이 그 세션을 덮어쓰지 않는다', async () => {
+  let finishSignup!: (r: Response) => void
+  const fetchMock = stubApi((url, init) => {
+    if (url === '/api/v1/members') return new Promise<Response>((r) => (finishSignup = r))
+    if (url === '/api/v1/auth/login') {
+      const { email } = JSON.parse(String(init?.body))
+      return json(200, { ...tokens, refreshToken: `r-${email}` })
+    }
+    return url === '/api/v1/members/me' ? json(200, member('USER')) : problem(500, 'X')
+  })
+  const user = userEvent.setup()
+  renderAt('/login?tab=signup')
+  await user.type(screen.getByLabelText('이메일'), 'a@b.c')
+  await user.type(screen.getByLabelText('비밀번호'), 'password1')
+  await user.type(screen.getByLabelText('닉네임'), '여행자')
+  await user.click(screen.getByRole('button', { name: '회원가입' }))
+  await waitFor(() => expect(callsTo(fetchMock, '/api/v1/members')).toHaveLength(1))
+  await user.click(screen.getByRole('tab', { name: '로그인' }))
+  await user.type(screen.getByLabelText('이메일'), 'b@b.c')
+  await user.type(screen.getByLabelText('비밀번호'), 'password2')
+  await user.click(screen.getByRole('button', { name: '로그인' }))
+  await waitFor(() => expect(localStorage.getItem('endlesstrip.refreshToken')).toBe('r-b@b.c'))
+  finishSignup(json(201, { memberId: 1, email: 'a@b.c', nickname: '여행자' }))
+  await new Promise((r) => setTimeout(r, 50))
+  expect(callsTo(fetchMock, '/api/v1/auth/login')).toHaveLength(1)
+  expect(localStorage.getItem('endlesstrip.refreshToken')).toBe('r-b@b.c')
+})

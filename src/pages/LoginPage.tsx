@@ -47,6 +47,13 @@ function AuthForm({ tab, prefillEmail, focusOnMount, onRegistered }: { tab: Tab;
   const form = useRef<HTMLFormElement>(null)
   const [initialFocus] = useState(focusOnMount)
   const isSignup = tab === 'signup'
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+    }
+  }, [])
 
   const focusField = (name: Field) => (form.current?.elements.namedItem(name) as HTMLInputElement | null)?.focus()
 
@@ -75,6 +82,8 @@ function AuthForm({ tab, prefillEmail, focusOnMount, onRegistered }: { tab: Tab;
     try {
       if (isSignup) {
         await signup(values.email, values.password, values.nickname)
+        // 응답을 기다리는 사이 폼을 떠났다면 옛 자격으로 로그인해 새 세션을 덮어쓰지 않는다.
+        if (!alive.current) return
         registered = true
       }
       await login(values.email, values.password)
@@ -90,7 +99,7 @@ function AuthForm({ tab, prefillEmail, focusOnMount, onRegistered }: { tab: Tab;
       }
       else setFormError(describeApiError(err))
     } finally {
-      setBusy(false)
+      if (alive.current) setBusy(false)
     }
   }
 
