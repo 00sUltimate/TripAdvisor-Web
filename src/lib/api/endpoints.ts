@@ -131,3 +131,36 @@ export const fetchPlans = async (signal?: AbortSignal) =>
   (await apiFetch<{ items: PlanSummary[] }>('/api/v1/plans', { auth: true, signal })).items
 export const addPlanItem = (planId: number, dayNo: number, placeId: number) =>
   apiFetch<AddedPlanItem>(`/api/v1/plans/${planId}/items`, { method: 'POST', body: { dayNo, placeId }, auth: true })
+
+// 상세 · 생성 · 수정 응답 (F05). days 는 항목이 있는 일차만 dayNo 오름차순이다 (WAS PlanDetail).
+export interface PlanItem {
+  itemId: number
+  seq: number
+  placeId: number
+  title: string
+  // 좌표가 없는 관광지는 null — 경로 선에서 뺀다.
+  lat: number | null
+  lng: number | null
+  memo: string | null
+}
+export interface PlanDetail {
+  planId: number
+  title: string
+  startDate: string
+  endDate: string
+  days: { dayNo: number; items: PlanItem[] }[]
+  createdAt: string
+}
+// 생성 (POST) 과 전체 수정 (PUT) 의 같은 본문. 항목은 보낸 순서대로 seq 가 매겨진다.
+export interface PlanInput {
+  title: string
+  startDate: string
+  endDate: string
+  days: { dayNo: number; items: { placeId: number; memo?: string }[] }[]
+}
+
+export const fetchPlan = (planId: number, signal?: AbortSignal) => apiFetch<PlanDetail>(`/api/v1/plans/${planId}`, { auth: true, signal })
+export const createPlan = (input: PlanInput) => apiFetch<PlanDetail>('/api/v1/plans', { method: 'POST', body: input, auth: true })
+export const updatePlan = (planId: number, input: PlanInput) =>
+  apiFetch<PlanDetail>(`/api/v1/plans/${planId}`, { method: 'PUT', body: input, auth: true })
+export const deletePlan = (planId: number) => apiFetch<void>(`/api/v1/plans/${planId}`, { method: 'DELETE', auth: true })

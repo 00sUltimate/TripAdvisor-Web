@@ -39,6 +39,8 @@ export function PlanPickerModal({ placeId, onClose }: { placeId: number; onClose
     mutationFn: (target: { planId: number; dayNo: number }) => addPlanItem(target.planId, target.dayNo, placeId),
     onSuccess: (_, target) => {
       void queryClient.invalidateQueries({ queryKey: ['plans'] })
+      // 캐시된 일정 상세 · 편집기 시작점이 추가 전 항목으로 남지 않게 한다.
+      void queryClient.invalidateQueries({ queryKey: ['plan', target.planId] })
       onClose()
       toast({ tone: 'success', message: '일정에 추가했어요.', actionLabel: '일정 열기', onAction: () => void navigate(`/plans/${target.planId}/edit`) })
     },
