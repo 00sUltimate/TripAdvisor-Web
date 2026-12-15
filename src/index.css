@@ -995,3 +995,307 @@ button:disabled {
     font-size: 15px;
   }
 }
+
+/* S03 관광지 상세 · 리뷰 — 탐색 화면 (S02) 의 카드 · 지도 톤을 따른다. */
+.place-detail {
+  display: grid;
+  gap: 24px;
+  max-width: 1024px;
+  margin: auto;
+  padding: 40px 28px 80px;
+}
+
+.place-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 28px;
+  align-items: center;
+}
+
+.place-hero-image {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--radius-md);
+  object-fit: cover;
+  background: linear-gradient(135deg, #c5dfd9 0 37%, #a7c5b1 38% 51%, #5ea5ac 52%);
+}
+
+.place-hero-body {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.place-hero-body h1 {
+  margin: 0;
+  font-size: clamp(26px, 3.6vw, 40px);
+  line-height: 1.2;
+  letter-spacing: -0.05em;
+  overflow-wrap: anywhere;
+}
+
+.place-addr {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.place-hero-body .explore-rating {
+  font-size: 15px;
+}
+
+.place-info {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr);
+  gap: 24px;
+  align-items: start;
+}
+
+.place-info > :only-child {
+  grid-column: 1 / -1;
+}
+
+.place-overview,
+.place-reviews,
+.place-mini-map {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
+  background: white;
+}
+
+.place-overview,
+.place-reviews {
+  padding: 20px 24px;
+}
+
+.place-overview h2,
+.place-reviews h2 {
+  margin: 0 0 12px;
+  font-size: 19px;
+  letter-spacing: -0.03em;
+}
+
+.place-overview p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.7;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.place-mini-map-canvas {
+  height: 280px;
+  background: #d4e7e4;
+}
+
+.place-mini-pin {
+  display: block;
+  cursor: default;
+}
+
+.place-review-login {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+  padding: 14px 16px;
+  border-radius: var(--radius-sm);
+  background: var(--color-brand-50);
+}
+
+.place-review-login p {
+  margin: 0;
+  font-size: 14px;
+}
+
+.place-review-form {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 8px;
+  padding: 16px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+}
+
+.place-review-form textarea {
+  width: 100%;
+  padding: 10px 13px;
+  border: 1px solid #6f8780;
+  border-radius: var(--radius-sm);
+  color: var(--color-ink);
+  font: inherit;
+  font-size: 14px;
+  resize: vertical;
+}
+
+.place-review-form textarea[aria-invalid='true'] {
+  border-color: var(--color-danger-600);
+}
+
+.place-review-form-error {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--color-warning-50);
+  color: var(--color-warning-600);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.place-review-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* 로딩 중 제출 — disabled 대신 aria-disabled 라 포커스는 남기고 모양만 .ui-button:disabled 와 맞춘다. */
+.place-detail .ui-button[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.48;
+  transform: none;
+}
+
+.place-rating-input {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.place-rating-input legend {
+  margin-bottom: 6px;
+  color: #354d48;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.place-rating-input > div {
+  display: flex;
+  gap: 2px;
+}
+
+.place-rating-input label {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-sm);
+  color: #b9c6c2;
+  font-size: 26px;
+  cursor: pointer;
+}
+
+.place-rating-input label.is-on {
+  color: #d08a1c;
+}
+
+.place-rating-input input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.place-rating-input label:has(input:focus-visible) {
+  outline: 2px solid var(--color-ink);
+  outline-offset: 2px;
+}
+
+.place-review-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.place-review {
+  padding: 16px 0;
+  border-bottom: 1px solid var(--color-line);
+}
+
+.place-review-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  font-size: 13px;
+}
+
+.place-review-head time {
+  color: var(--color-muted);
+}
+
+.place-review-stars {
+  color: #d08a1c;
+  letter-spacing: 1px;
+}
+
+.place-review-mine {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--color-brand-50);
+  color: var(--color-brand-700);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.place-review-content {
+  margin: 8px 0 0;
+  font-size: 14px;
+  line-height: 1.6;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.place-review-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.place-reviews .ui-pagination {
+  padding-top: 13px;
+}
+
+.place-plan-form {
+  display: grid;
+  gap: 14px;
+}
+
+.place-plan-error {
+  margin-bottom: 14px;
+}
+
+.place-plan-empty {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+}
+
+.place-plan-empty p {
+  margin: 0;
+}
+
+@media (max-width: 900px) {
+  .place-hero,
+  .place-info {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .place-detail {
+    gap: 16px;
+    padding: 24px 16px 56px;
+  }
+  .place-overview,
+  .place-reviews {
+    padding: 16px;
+  }
+  .place-mini-map-canvas {
+    height: 220px;
+  }
+}

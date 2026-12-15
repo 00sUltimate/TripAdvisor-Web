@@ -152,7 +152,7 @@ test('기본은 서울 · 0페이지 · size 20 으로 조회하고 목록에 �
   expect(link.querySelector('img')).toHaveAttribute('src', 'https://img.test/1.jpg')
   expect(lastPlaceQuery(fetchMock)).toEqual({ areaCode: '11', page: '0', size: '20' })
   await userEvent.click(link)
-  expect(await screen.findByRole('heading', { name: '관광지 상세' })).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: '리뷰' })).toBeInTheDocument()
   expect(where()).toBe('/places/1')
 })
 
