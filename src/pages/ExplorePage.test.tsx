@@ -387,6 +387,21 @@ test('언마운트 뒤에 SDK 가 준비되면 지도를 만들지 않는다', a
   expect(kakao.calls.maps).toBe(0)
 })
 
+test('선택한 관광지가 다른 페이지로 사라졌다가 돌아와도 카드는 다시 열리지 않고 포커스도 가져가지 않는다', async () => {
+  stubApi((url) => json(200, page([place(Number(url.searchParams.get('page')) + 1, `장소${Number(url.searchParams.get('page')) + 1}`)], 57)))
+  renderAt('/')
+  await userEvent.click(await screen.findByRole('button', { name: '장소1 지도 마커' }))
+  expect(screen.getByRole('dialog', { name: '장소1 요약' })).toHaveFocus()
+  await userEvent.click(screen.getByRole('button', { name: '다음 페이지' }))
+  await within(list()).findByRole('link', { name: /장소2/ })
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  const prev = screen.getByRole('button', { name: '이전 페이지' })
+  await userEvent.click(prev)
+  await within(list()).findByRole('link', { name: /장소1/ })
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(prev).toHaveFocus()
+})
+
 test('카드 안에 포커스가 있는 채로 그 관광지가 목록에서 사라지면 포커스를 지도로 옮긴다', async () => {
   stubApi((url) => json(200, page([place(url.searchParams.get('keyword') ? 2 : 1, url.searchParams.get('keyword') ? '광안리' : '해운대')])))
   renderAt('/')

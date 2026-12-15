@@ -30,8 +30,9 @@ export function PlaceMap({ places, activeId }: { places: Place[]; activeId: numb
   // 카드가 목록 변경으로 사라질 때, 포커스가 카드 안에 있었으면 body 로 흘리지 않고 지도로 옮긴다.
   const focusInCard = useRef(false)
   const hadCard = useRef(false)
-  // 목록이 바뀌어 사라진 관광지의 요약 카드는 닫힌 것으로 본다.
+  // 목록이 바뀌어 사라진 관광지의 요약 카드는 닫힌 것으로 보고, 되돌아와도 다시 열리지 않게 선택도 비운다 (렌더 중 state 조정).
   const card = selected && places.some((p) => p.placeId === selected.placeId) ? selected : null
+  if (selected && !card) setSelected(null)
 
   useEffect(() => {
     let alive = true
