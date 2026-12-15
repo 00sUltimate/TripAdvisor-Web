@@ -71,3 +71,63 @@ export const fetchPlaces = (query: PlaceQuery, signal?: AbortSignal) => {
   for (const [key, value] of Object.entries(query)) if (value !== undefined && value !== '') params.set(key, String(value))
   return apiFetch<PlacePage>(`/api/v1/places?${params}`, { signal })
 }
+
+// 상세는 목록 필드에 개요 · 시군구 · 동기화 시각을 더한다 (F03).
+export interface PlaceDetail extends Place {
+  overview: string | null
+  sigunguCode: number | null
+  syncedAt: string | null
+}
+export const fetchPlace = (placeId: number, signal?: AbortSignal) => apiFetch<PlaceDetail>(`/api/v1/places/${placeId}`, { signal })
+
+export const REVIEW_PAGE_SIZE = 10
+export interface Review {
+  reviewId: number
+  placeId: number
+  memberId: number
+  nickname: string
+  rating: number
+  content: string
+  createdAt: string
+  updatedAt: string
+}
+export interface ReviewPage {
+  items: Review[]
+  page: number
+  size: number
+  totalCount: number
+}
+export interface ReviewInput {
+  rating: number
+  content: string
+}
+
+// 리뷰 목록은 최신순이다 (F04). page 는 0부터.
+export const fetchReviews = (placeId: number, page: number, signal?: AbortSignal) =>
+  apiFetch<ReviewPage>(`/api/v1/places/${placeId}/reviews?page=${page}&size=${REVIEW_PAGE_SIZE}`, { signal })
+export const createReview = (placeId: number, input: ReviewInput) =>
+  apiFetch<Review>(`/api/v1/places/${placeId}/reviews`, { method: 'POST', body: input, auth: true })
+export const updateReview = (reviewId: number, input: ReviewInput) =>
+  apiFetch<Review>(`/api/v1/reviews/${reviewId}`, { method: 'PATCH', body: input, auth: true })
+export const deleteReview = (reviewId: number) => apiFetch<void>(`/api/v1/reviews/${reviewId}`, { method: 'DELETE', auth: true })
+
+// 날짜는 'YYYY-MM-DD'. 목록은 생성일 최신순이다 (F05).
+export interface PlanSummary {
+  planId: number
+  title: string
+  startDate: string
+  endDate: string
+  placeCount: number
+  createdAt: string
+}
+export interface AddedPlanItem {
+  itemId: number
+  dayNo: number
+  seq: number
+  placeId: number
+}
+
+export const fetchPlans = async (signal?: AbortSignal) =>
+  (await apiFetch<{ items: PlanSummary[] }>('/api/v1/plans', { auth: true, signal })).items
+export const addPlanItem = (planId: number, dayNo: number, placeId: number) =>
+  apiFetch<AddedPlanItem>(`/api/v1/plans/${planId}/items`, { method: 'POST', body: { dayNo, placeId }, auth: true })

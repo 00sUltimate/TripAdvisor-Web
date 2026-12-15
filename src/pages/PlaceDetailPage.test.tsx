@@ -1,0 +1,478 @@
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { QueryClient } from '@tanstack/react-query'
+import { MemoryRouter, useLocation } from 'react-router-dom'
+import App from '../App'
+import AppProviders from '../app/AppProviders'
+import { tokenStore } from '../auth/tokenStore'
+import type { PlaceDetail, PlanSummary, Review } from '../lib/api/endpoints'
+import { loadKakaoMap, type KakaoMaps } from '../lib/kakaoMap'
+
+vi.mock('../lib/kakaoMap', () => ({ loadKakaoMap: vi.fn() }))
+
+const READ_ONLY_MESSAGE = '지금은 저장할 수 없어요. 잠시 후 다시 시도해 주세요.'
+const ME = 7
+const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status })
+const problem = (status: number, code: string) => json(status, { code, detail: `server ${code}` })
+const tokens = { accessToken: 'a-1', accessTokenExpiresIn: 1800, refreshToken: 'r-1', refreshTokenExpiresIn: 99 }
+
+const detail = (over: Partial<PlaceDetail> = {}): PlaceDetail => ({
+  placeId: 1,
+  contentTypeId: 12,
+  title: '경복궁',
+  addr: '서울 종로구 사직로 161',
+  lat: 37.57,
+  lng: 126.97,
+  thumbnailUrl: 'https://img.test/1.jpg',
+  avgRating: 4.5,
+  reviewCount: 2,
+  overview: '조선의 법궁.<br>근정전이 있다.',
+  sigunguCode: 110,
+  syncedAt: '2026-12-01T04:00:00+09:00',
+  ...over,
+})
+const review = (reviewId: number, memberId: number, over: Partial<Review> = {}): Review => ({
+  reviewId,
+  placeId: 1,
+  memberId,
+  nickname: memberId === ME ? '나' : `회원${memberId}`,
+  rating: 4,
+  content: `리뷰 ${reviewId}`,
+  createdAt: '2026-12-10T10:00:00+09:00',
+  updatedAt: '2026-12-10T10:00:00+09:00',
+  ...over,
+})
+const reviewPage = (items: Review[], totalCount = items.length) => ({ items, page: 0, size: 10, totalCount })
+const plan = (planId: number, title: string, startDate: string, endDate: string): PlanSummary => ({
+  planId,
+  title,
+  startDate,
+  endDate,
+  placeCount: 0,
+  createdAt: '2026-12-01T00:00:00+09:00',
+})
+
+// 지도 SDK 의 최소 가짜 — 만든 지도 · 마커 수를 센다. 404 로 탐색 화면 (S02) 에 가도 그 지도가 돌 만큼은 갖춘다.
+function fakeKakao() {
+  const calls = { maps: 0, overlays: 0 }
+  class LatLng {
+    constructor(
+      readonly lat: number,
+      readonly lng: number,
+    ) {}
+  }
+  class LatLngBounds {
+    extend() {}
+  }
+  class FakeMap {
+    constructor() {
+      calls.maps++
+    }
+    setCenter() {}
+    setBounds() {}
+    relayout() {}
+  }
+  class CustomOverlay {
+    constructor() {
+      calls.overlays++
+    }
+    setMap() {}
+    setZIndex() {}
+  }
+  return { maps: { LatLng, LatLngBounds, Map: FakeMap, CustomOverlay } as unknown as KakaoMaps, calls }
+}
+
+function Where() {
+  const { pathname, search } = useLocation()
+  return <output data-testid="where">{`${pathname}${search}`}</output>
+}
+const where = () => screen.getByTestId('where').textContent
+
+function renderAt(path = '/places/1') {
+  render(
+    <AppProviders client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={[path]}>
+        <Where />
+        <App />
+      </MemoryRouter>
+    </AppProviders>,
+  )
+}
+
+// "METHOD /path" → 응답. 등록하지 않은 호출은 404 ERR_NOT_FOUND. 로그인 상태면 refresh · me 를 기본으로 채운다.
+type Handler = (url: URL, init?: RequestInit) => Response | Promise<Response>
+function stubApi(routes: Record<string, Handler>) {
+  const all: Record<string, Handler> = {
+    'POST /api/v1/auth/refresh': () => json(200, tokens),
+    'GET /api/v1/members/me': () => json(200, { memberId: ME, email: 'me@test', nickname: '나', role: 'USER' }),
+    'GET /api/v1/places/1': () => json(200, detail()),
+    'GET /api/v1/places/1/reviews': () => json(200, reviewPage([review(11, 3), review(12, ME)])),
+    ...routes,
+  }
+  const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
+    const url = new URL(input, 'http://localhost')
+    const handler = all[`${init?.method ?? 'GET'} ${url.pathname}`]
+    return handler ? handler(url, init) : problem(404, 'ERR_NOT_FOUND')
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  return fetchMock
+}
+const callsTo = (m: ReturnType<typeof stubApi>, key: string) =>
+  m.mock.calls.filter(([u, init]) => `${init?.method ?? 'GET'} ${new URL(u, 'http://localhost').pathname}` === key)
+const bodyOf = (m: ReturnType<typeof stubApi>, key: string) => JSON.parse(String(callsTo(m, key).at(-1)![1]!.body)) as unknown
+
+const signIn = () => localStorage.setItem('endlesstrip.refreshToken', 'r-0')
+const reviewForm = () => screen.findByRole('button', { name: '리뷰 등록' })
+async function fillReview(user: ReturnType<typeof userEvent.setup>, stars: number, text: string) {
+  await reviewForm()
+  await user.click(screen.getAllByRole('radio', { name: `${stars}점` })[0])
+  await user.type(screen.getAllByRole('textbox', { name: '내용' })[0], text)
+}
+
+let kakao: ReturnType<typeof fakeKakao>
+beforeEach(() => {
+  tokenStore.clear()
+  kakao = fakeKakao()
+  vi.mocked(loadKakaoMap).mockResolvedValue(kakao.maps)
+  vi.stubGlobal('ResizeObserver', class {
+    observe() {}
+    disconnect() {}
+  })
+})
+afterEach(() => vi.unstubAllGlobals())
+
+test('초기 상태: 대표 이미지 · 개요 · 주소 · 미니 지도 · 별점 요약 · 리뷰 목록 · [일정에 추가] 를 보인다', async () => {
+  stubApi({})
+  renderAt()
+  expect(await screen.findByRole('heading', { name: '경복궁', level: 1 })).toBeInTheDocument()
+  expect(screen.getByText('서울 종로구 사직로 161')).toBeInTheDocument()
+  expect(document.querySelector('.place-hero-image')).toHaveAttribute('src', 'https://img.test/1.jpg')
+  // <br> 은 줄바꿈으로만 바꾸고 HTML 로 그리지 않는다.
+  expect(screen.getByRole('region', { name: '소개' }).querySelector('p')!.textContent).toBe('조선의 법궁.\n근정전이 있다.')
+  expect(screen.getByText(/★4\.5/)).toHaveTextContent('★4.5 (2), 리뷰 2개')
+  expect(screen.getByRole('region', { name: '위치 지도' })).toBeInTheDocument()
+  await waitFor(() => expect(kakao.calls).toEqual({ maps: 1, overlays: 1 }))
+  const list = within(screen.getByRole('region', { name: '리뷰' }))
+  expect(await list.findByText('리뷰 11')).toBeInTheDocument()
+  expect(list.getByText('리뷰 12')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '일정에 추가' })).toBeInTheDocument()
+  // 비회원에게는 폼 대신 로그인 유도, 본인 리뷰 버튼도 없다.
+  expect(list.getByText('리뷰를 남기려면 로그인해 주세요.')).toBeInTheDocument()
+  expect(list.queryByRole('button', { name: '수정' })).not.toBeInTheDocument()
+})
+
+test('좌표가 없으면 미니 지도를 숨기고, 평점이 없으면 "평점 없음", 리뷰가 없으면 빈 상태를 보인다', async () => {
+  stubApi({
+    'GET /api/v1/places/1': () => json(200, detail({ lat: null, lng: null, avgRating: null, reviewCount: 0 })),
+    'GET /api/v1/places/1/reviews': () => json(200, reviewPage([])),
+  })
+  renderAt()
+  expect(await screen.findByText('첫 리뷰를 남겨 주세요.')).toBeInTheDocument()
+  expect(screen.getByText(/평점 없음/)).toBeInTheDocument()
+  expect(screen.queryByRole('region', { name: '위치 지도' })).not.toBeInTheDocument()
+  expect(loadKakaoMap).not.toHaveBeenCalled()
+})
+
+test('지도 SDK 를 불러오지 못하면 미니 지도 자리에 안내를 띄운다', async () => {
+  vi.mocked(loadKakaoMap).mockRejectedValue(new Error('no key'))
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  stubApi({})
+  renderAt()
+  expect(await screen.findByText('지도를 불러올 수 없어요.')).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: '경복궁', level: 1 })).toBeInTheDocument()
+})
+
+test('리뷰 목록은 10개씩, Pagination 은 1부터 보이고 API 의 page 는 0부터 보낸다', async () => {
+  const fetchMock = stubApi({
+    'GET /api/v1/places/1/reviews': (url) => {
+      const n = Number(url.searchParams.get('page'))
+      return json(200, { ...reviewPage([review(100 + n, 3)], 25), page: n })
+    },
+  })
+  renderAt()
+  const nav = await screen.findByRole('navigation', { name: '페이지 탐색' })
+  expect(nav).toHaveTextContent('1 / 3')
+  await userEvent.click(within(nav).getByRole('button', { name: '다음 페이지' }))
+  expect(await screen.findByText('리뷰 101')).toBeInTheDocument()
+  expect(callsTo(fetchMock, 'GET /api/v1/places/1/reviews').map(([u]) => new URL(u, 'http://localhost').search)).toEqual([
+    '?page=0&size=10',
+    '?page=1&size=10',
+  ])
+  expect(nav).toHaveTextContent('2 / 3')
+})
+
+test('회원은 별점 · 내용으로 리뷰를 등록하고, 등록 뒤 폼을 비우고 목록 · 별점 요약을 다시 받는다', async () => {
+  signIn()
+  const fetchMock = stubApi({ 'POST /api/v1/places/1/reviews': () => json(201, review(13, ME)) })
+  const user = userEvent.setup()
+  renderAt()
+  await fillReview(user, 4, '  궁궐이 넓어요  ')
+  await user.click(screen.getByRole('button', { name: '리뷰 등록' }))
+  expect(await screen.findByText('리뷰를 등록했어요.')).toBeInTheDocument()
+  expect(bodyOf(fetchMock, 'POST /api/v1/places/1/reviews')).toEqual({ rating: 4, content: '궁궐이 넓어요' })
+  expect(callsTo(fetchMock, 'POST /api/v1/places/1/reviews')[0][1]!.headers).toMatchObject({ Authorization: 'Bearer a-1' })
+  expect(screen.getAllByRole('textbox', { name: '내용' })[0]).toHaveValue('')
+  await waitFor(() => expect(callsTo(fetchMock, 'GET /api/v1/places/1/reviews')).toHaveLength(2))
+  expect(callsTo(fetchMock, 'GET /api/v1/places/1')).toHaveLength(2)
+})
+
+test('400 ERR_INVALID_INPUT: 별점 · 내용 아래에 형식 안내를 보인다 (클라이언트 검증도 같은 문구)', async () => {
+  signIn()
+  const fetchMock = stubApi({ 'POST /api/v1/places/1/reviews': () => problem(400, 'ERR_INVALID_INPUT') })
+  const user = userEvent.setup()
+  renderAt()
+  await user.click(await reviewForm())
+  expect(screen.getByText('별점을 1~5점 중에서 골라 주세요.')).toBeInTheDocument()
+  expect(screen.getByText('내용은 1~1000자로 입력해 주세요.')).toBeInTheDocument()
+  expect(callsTo(fetchMock, 'POST /api/v1/places/1/reviews')).toHaveLength(0)
+
+  await fillReview(user, 5, '좋아요')
+  expect(screen.queryByText('별점을 1~5점 중에서 골라 주세요.')).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: '리뷰 등록' }))
+  expect(await screen.findByText('별점을 1~5점 중에서 골라 주세요.')).toBeInTheDocument()
+  expect(screen.getByText('내용은 1~1000자로 입력해 주세요.')).toBeInTheDocument()
+  expect(screen.getAllByRole('textbox', { name: '내용' })[0]).toHaveAttribute('aria-invalid', 'true')
+})
+
+test('409 ERR_REVIEW_DUPLICATED: 안내 문구를 띄우고 내 리뷰로 스크롤 · 포커스한다', async () => {
+  signIn()
+  const scroll = vi.fn()
+  Element.prototype.scrollIntoView = scroll
+  stubApi({ 'POST /api/v1/places/1/reviews': () => problem(409, 'ERR_REVIEW_DUPLICATED') })
+  const user = userEvent.setup()
+  renderAt()
+  await screen.findByText('리뷰 12')
+  await fillReview(user, 3, '또 써요')
+  await user.click(screen.getByRole('button', { name: '리뷰 등록' }))
+  expect(await screen.findByText('이미 이 관광지에 리뷰를 작성했어요.')).toBeInTheDocument()
+  const mine = document.getElementById('review-12')!
+  expect(scroll).toHaveBeenCalledTimes(1)
+  expect(scroll.mock.contexts[0]).toBe(mine)
+  expect(mine).toHaveFocus()
+})
+
+test('503 ERR_SERVICE_READ_ONLY: 공통 안내를 한 번만 띄우고 작성 중인 별점 · 내용을 그대로 둔다', async () => {
+  signIn()
+  const fetchMock = stubApi({ 'POST /api/v1/places/1/reviews': () => problem(503, 'ERR_SERVICE_READ_ONLY') })
+  const user = userEvent.setup()
+  renderAt()
+  await fillReview(user, 2, '나중에 다시 저장')
+  await user.click(screen.getByRole('button', { name: '리뷰 등록' }))
+  expect(await screen.findByText(READ_ONLY_MESSAGE)).toBeInTheDocument()
+  expect(screen.getAllByText(READ_ONLY_MESSAGE)).toHaveLength(1)
+  expect(screen.getAllByRole('textbox', { name: '내용' })[0]).toHaveValue('나중에 다시 저장')
+  expect(screen.getAllByRole('radio', { name: '2점' })[0]).toBeChecked()
+  // 그대로 다시 낼 수 있다.
+  await user.click(screen.getByRole('button', { name: '리뷰 등록' }))
+  await waitFor(() => expect(callsTo(fetchMock, 'POST /api/v1/places/1/reviews')).toHaveLength(2))
+  expect(bodyOf(fetchMock, 'POST /api/v1/places/1/reviews')).toEqual({ rating: 2, content: '나중에 다시 저장' })
+})
+
+test('401 ERR_UNAUTHORIZED (세션 만료): 로그인 유도 모달을 띄우고 [로그인] 은 현재 경로를 redirect 로 붙여 S01 로 보낸다', async () => {
+  signIn()
+  let refreshed = 0
+  stubApi({
+    // 첫 refresh (세션 복원) 만 성공하고, 쓰기 중 refresh 는 거부된다.
+    'POST /api/v1/auth/refresh': () => (refreshed++ === 0 ? json(200, tokens) : problem(401, 'ERR_INVALID_TOKEN')),
+    'POST /api/v1/places/1/reviews': () => problem(401, 'ERR_UNAUTHORIZED'),
+  })
+  const user = userEvent.setup()
+  renderAt()
+  await fillReview(user, 4, '만료된 세션')
+  await user.click(screen.getByRole('button', { name: '리뷰 등록' }))
+  const dialog = await screen.findByRole('dialog', { name: '로그인이 필요해요' })
+  await user.click(within(dialog).getByRole('button', { name: '로그인' }))
+  expect(where()).toBe('/login?redirect=%2Fplaces%2F1')
+})
+
+test('비회원이 [일정에 추가] 를 누르면 로그인 유도 모달을 띄우고, 닫으면 포커스가 버튼으로 돌아간다', async () => {
+  const fetchMock = stubApi({})
+  const user = userEvent.setup()
+  renderAt()
+  const open = await screen.findByRole('button', { name: '일정에 추가' })
+  await user.click(open)
+  const dialog = screen.getByRole('dialog', { name: '로그인이 필요해요' })
+  await user.click(within(dialog).getByRole('button', { name: '취소' }))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(open).toHaveFocus()
+  expect(callsTo(fetchMock, 'GET /api/v1/plans')).toHaveLength(0)
+})
+
+test('404 ERR_PLACE_NOT_FOUND: 안내 후 탐색 화면 (S02) 으로 이동한다', async () => {
+  stubApi({ 'GET /api/v1/places/1': () => problem(404, 'ERR_PLACE_NOT_FOUND'), 'GET /api/v1/places/1/reviews': () => problem(404, 'ERR_PLACE_NOT_FOUND') })
+  renderAt()
+  expect(await screen.findByText('관광지를 찾을 수 없어요.')).toBeInTheDocument()
+  await waitFor(() => expect(where()).toBe('/'))
+  // 탐색 화면의 지도가 다 뜬 뒤에 끝내야 정리 (전역 stub 해제) 뒤에 지도 effect 가 돌지 않는다.
+  await waitFor(() => expect(kakao.calls.maps).toBe(1))
+})
+
+test('숫자가 아닌 placeId 는 요청 없이 없는 관광지로 보고 S02 로 이동한다', async () => {
+  const fetchMock = stubApi({})
+  renderAt('/places/abc')
+  expect(await screen.findByText('관광지를 찾을 수 없어요.')).toBeInTheDocument()
+  await waitFor(() => expect(where()).toBe('/'))
+  expect(fetchMock.mock.calls.some(([u]) => String(u).startsWith('/api/v1/places/abc'))).toBe(false)
+  await waitFor(() => expect(kakao.calls.maps).toBe(1))
+})
+
+test('5xx 로 상세를 못 받으면 오류 안내와 [다시 시도] 를 보이고, 다시 시도하면 상세를 보인다', async () => {
+  let fail = true
+  stubApi({ 'GET /api/v1/places/1': () => (fail ? problem(500, 'ERR_INTERNAL') : json(200, detail())) })
+  renderAt()
+  expect(await screen.findByText('관광지 정보를 불러오지 못했어요.')).toBeInTheDocument()
+  fail = false
+  await userEvent.click(screen.getByRole('button', { name: '다시 시도' }))
+  expect(await screen.findByRole('heading', { name: '경복궁', level: 1 })).toBeInTheDocument()
+})
+
+test('본인 리뷰만 [수정] [삭제] 가 있고, 수정하면 PATCH 로 저장한 뒤 [수정] 으로 포커스를 돌려준다', async () => {
+  signIn()
+  const fetchMock = stubApi({ 'PATCH /api/v1/reviews/12': () => json(200, review(12, ME, { rating: 5, content: '고쳤어요' })) })
+  const user = userEvent.setup()
+  renderAt()
+  const mine = await screen.findByText('리뷰 12').then((el) => el.closest('li')!)
+  const other = screen.getByText('리뷰 11').closest('li')!
+  expect(within(other).queryByRole('button', { name: '수정' })).not.toBeInTheDocument()
+  await user.click(within(mine).getByRole('button', { name: '수정' }))
+  const text = within(mine).getByRole('textbox', { name: '내용' })
+  expect(text).toHaveValue('리뷰 12')
+  expect(text).toHaveFocus()
+  await user.click(within(mine).getByRole('radio', { name: '5점' }))
+  await user.clear(text)
+  await user.type(text, '고쳤어요')
+  await user.click(within(mine).getByRole('button', { name: '수정 완료' }))
+  expect(await screen.findByText('리뷰를 수정했어요.')).toBeInTheDocument()
+  expect(bodyOf(fetchMock, 'PATCH /api/v1/reviews/12')).toEqual({ rating: 5, content: '고쳤어요' })
+  expect(within(mine).getByRole('button', { name: '수정' })).toHaveFocus()
+})
+
+test('403 ERR_REVIEW_FORBIDDEN: 권한 안내 토스트를 띄우고 목록을 새로 받는다', async () => {
+  signIn()
+  const fetchMock = stubApi({ 'DELETE /api/v1/reviews/12': () => problem(403, 'ERR_REVIEW_FORBIDDEN') })
+  const user = userEvent.setup()
+  renderAt()
+  const mine = await screen.findByText('리뷰 12').then((el) => el.closest('li')!)
+  await user.click(within(mine).getByRole('button', { name: '삭제' }))
+  const dialog = screen.getByRole('dialog', { name: '리뷰를 삭제할까요?' })
+  await user.click(within(dialog).getByRole('button', { name: '삭제' }))
+  expect(await screen.findByText('이 리뷰를 바꿀 권한이 없어요.')).toBeInTheDocument()
+  await waitFor(() => expect(callsTo(fetchMock, 'GET /api/v1/places/1/reviews')).toHaveLength(2))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})
+
+test('삭제를 확인하면 DELETE 를 보내고, 목록에서 빠진 뒤 포커스를 리뷰 제목으로 옮긴다', async () => {
+  signIn()
+  let deleted = false
+  const fetchMock = stubApi({
+    'DELETE /api/v1/reviews/12': () => {
+      deleted = true
+      return new Response(null, { status: 204 })
+    },
+    'GET /api/v1/places/1/reviews': () => json(200, reviewPage(deleted ? [review(11, 3)] : [review(11, 3), review(12, ME)])),
+  })
+  const user = userEvent.setup()
+  renderAt()
+  const mine = await screen.findByText('리뷰 12').then((el) => el.closest('li')!)
+  await user.click(within(mine).getByRole('button', { name: '삭제' }))
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '삭제' }))
+  expect(await screen.findByText('리뷰를 삭제했어요.')).toBeInTheDocument()
+  await waitFor(() => expect(screen.queryByText('리뷰 12')).not.toBeInTheDocument())
+  expect(callsTo(fetchMock, 'DELETE /api/v1/reviews/12')).toHaveLength(1)
+  expect(screen.getByRole('heading', { name: '리뷰' })).toHaveFocus()
+})
+
+const plans = [plan(10, '서울 나들이', '2027-01-01', '2027-01-03'), plan(20, '당일치기', '2027-02-01', '2027-02-01')]
+async function openPlanModal(user: ReturnType<typeof userEvent.setup>) {
+  await waitFor(() => expect(screen.queryByText('리뷰를 남기려면 로그인해 주세요.')).not.toBeInTheDocument())
+  await user.click(await screen.findByRole('button', { name: '일정에 추가' }))
+  return screen.getByRole('dialog', { name: '일정에 추가' })
+}
+
+test('[일정에 추가]: 내 일정 · 일차를 골라 추가하면 토스트와 [일정 열기] (→ S04) 를 보인다', async () => {
+  signIn()
+  const fetchMock = stubApi({
+    'GET /api/v1/plans': () => json(200, { items: plans }),
+    'POST /api/v1/plans/10/items': () => json(201, { itemId: 501, dayNo: 3, seq: 1, placeId: 1 }),
+  })
+  const user = userEvent.setup()
+  renderAt()
+  const dialog = await openPlanModal(user)
+  const day = await within(dialog).findByRole('combobox', { name: '일차' })
+  expect(within(day).getAllByRole('option').map((o) => o.textContent)).toEqual(['Day 1 (2027-01-01)', 'Day 2 (2027-01-02)', 'Day 3 (2027-01-03)'])
+  await user.selectOptions(within(dialog).getByRole('combobox', { name: '일정' }), '20')
+  expect(within(within(dialog).getByRole('combobox', { name: '일차' })).getAllByRole('option')).toHaveLength(1)
+  await user.selectOptions(within(dialog).getByRole('combobox', { name: '일정' }), '10')
+  await user.selectOptions(within(dialog).getByRole('combobox', { name: '일차' }), '3')
+  await user.click(within(dialog).getByRole('button', { name: '추가' }))
+  expect(await screen.findByText('일정에 추가했어요.')).toBeInTheDocument()
+  expect(bodyOf(fetchMock, 'POST /api/v1/plans/10/items')).toEqual({ dayNo: 3, placeId: 1 })
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '일정에 추가' })).toHaveFocus()
+  await user.click(screen.getByRole('button', { name: '일정 열기' }))
+  expect(where()).toBe('/plans/10/edit')
+})
+
+test('일정이 없으면 [새 일정 만들기] (→ S04) 를 보인다', async () => {
+  signIn()
+  stubApi({ 'GET /api/v1/plans': () => json(200, { items: [] }) })
+  const user = userEvent.setup()
+  renderAt()
+  const dialog = await openPlanModal(user)
+  expect(await within(dialog).findByText('아직 만든 여행 일정이 없어요.')).toBeInTheDocument()
+  expect(within(dialog).getByRole('link', { name: '새 일정 만들기' })).toHaveAttribute('href', '/plans/new')
+  expect(within(dialog).queryByRole('button', { name: '추가' })).not.toBeInTheDocument()
+})
+
+test('400 ERR_INVALID_PLAN: 일정 추가 모달에 "이 일차에는 더 추가할 수 없어요." 를 보이고 모달을 유지한다', async () => {
+  signIn()
+  stubApi({ 'GET /api/v1/plans': () => json(200, { items: plans }), 'POST /api/v1/plans/10/items': () => problem(400, 'ERR_INVALID_PLAN') })
+  const user = userEvent.setup()
+  renderAt()
+  const dialog = await openPlanModal(user)
+  await user.click(await within(dialog).findByRole('button', { name: '추가' }))
+  expect(await within(dialog).findByText('이 일차에는 더 추가할 수 없어요.')).toBeInTheDocument()
+  expect(within(dialog).getByRole('combobox', { name: '일차' })).toHaveAttribute('aria-invalid', 'true')
+})
+
+test('403 ERR_PLAN_FORBIDDEN: 권한 안내 토스트를 띄우고 일정 목록을 새로 받는다', async () => {
+  signIn()
+  const fetchMock = stubApi({ 'GET /api/v1/plans': () => json(200, { items: plans }), 'POST /api/v1/plans/10/items': () => problem(403, 'ERR_PLAN_FORBIDDEN') })
+  const user = userEvent.setup()
+  renderAt()
+  const dialog = await openPlanModal(user)
+  await user.click(await within(dialog).findByRole('button', { name: '추가' }))
+  expect(await screen.findByText('이 일정에 추가할 권한이 없어요.')).toBeInTheDocument()
+  await waitFor(() => expect(callsTo(fetchMock, 'GET /api/v1/plans')).toHaveLength(2))
+})
+
+test('일정 추가가 503 ERR_SERVICE_READ_ONLY 면 공통 안내만 한 번 띄우고 모달 · 선택을 유지한다', async () => {
+  signIn()
+  stubApi({ 'GET /api/v1/plans': () => json(200, { items: plans }), 'POST /api/v1/plans/10/items': () => problem(503, 'ERR_SERVICE_READ_ONLY') })
+  const user = userEvent.setup()
+  renderAt()
+  const dialog = await openPlanModal(user)
+  await user.selectOptions(await within(dialog).findByRole('combobox', { name: '일차' }), '2')
+  await user.click(within(dialog).getByRole('button', { name: '추가' }))
+  expect(await screen.findByText(READ_ONLY_MESSAGE)).toBeInTheDocument()
+  expect(screen.getAllByText(READ_ONLY_MESSAGE)).toHaveLength(1)
+  expect(screen.getByRole('dialog', { name: '일정에 추가' })).toBeInTheDocument()
+  expect(within(dialog).getByRole('combobox', { name: '일차' })).toHaveValue('2')
+})
+
+test('일정 추가 중 세션이 끝나면 (401) 일정 모달을 닫고 로그인 유도 모달을 띄운다', async () => {
+  signIn()
+  let refreshed = 0
+  stubApi({
+    'POST /api/v1/auth/refresh': () => (refreshed++ === 0 ? json(200, tokens) : problem(401, 'ERR_INVALID_TOKEN')),
+    'GET /api/v1/plans': () => json(200, { items: plans }),
+    'POST /api/v1/plans/10/items': () => problem(401, 'ERR_UNAUTHORIZED'),
+  })
+  const user = userEvent.setup()
+  renderAt()
+  const dialog = await openPlanModal(user)
+  await user.click(await within(dialog).findByRole('button', { name: '추가' }))
+  expect(await screen.findByRole('dialog', { name: '로그인이 필요해요' })).toBeInTheDocument()
+  expect(screen.queryByRole('dialog', { name: '일정에 추가' })).not.toBeInTheDocument()
+})
