@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
-import { expiresAt, formatAction, formatRemaining, nextDecision, observeProgress, parseDecisionId } from './aiopsModel'
-import type { DecisionSummary } from '../../lib/api/aiops'
+import { expiresAt, formatAction, formatChange, formatRemaining, formatRuleValue, nextDecision, observeProgress, parseDecisionId } from './aiopsModel'
+import type { AiopsEvent, DecisionSummary } from '../../lib/api/aiops'
 
 const T0 = Date.parse('2026-12-24T21:00:00+09:00')
 const at = (ms: number) => new Date(T0 + ms).toISOString()
@@ -27,12 +27,25 @@ test('관찰 구간 진행률은 적용 시각부터 7분 기준 0~100', () => {
   expect(observeProgress({ timeline: [] }, T0)).toBe(0)
 })
 
-test('재진단 결정은 이 결정 바로 다음에 만든 결정이다', () => {
-  const d = (decisionId: string, ms: number) => ({ decisionId, createdAt: at(ms) }) as DecisionSummary
-  const list = [d('D-3', 20), d('D-2', 10), d('D-1', 0)]
-  expect(nextDecision(list, 'D-1')?.decisionId).toBe('D-2')
-  expect(nextDecision(list, 'D-3')).toBeNull()
-  expect(nextDecision(list, 'D-9')).toBeNull()
+test('재진단 결정: escalatedFrom 이 이 결정을 가리키는 이벤트로 만든 결정을 우선하고, 없을 때만 바로 다음 결정으로 추정한다', () => {
+  const d = (decisionId: string, ms: number, eventId: string | null = null) => ({ decisionId, createdAt: at(ms), eventId }) as DecisionSummary
+  const list = [d('D-3', 20, 'E-3'), d('D-2', 10, 'E-2'), d('D-1', 0, 'E-1')]
+  const ev = (eventId: string, escalatedFrom: string | null) => ({ eventId, escalatedFrom }) as AiopsEvent
+  expect(nextDecision(list, [ev('E-3', 'D-1')], 'D-1')?.decisionId).toBe('D-3')
+  // escalatedFrom 이 있는데 그 결정이 목록에 없으면 추정하지 않는다.
+  expect(nextDecision(list, [ev('E-9', 'D-1')], 'D-1')).toBeNull()
+  expect(nextDecision(list, [], 'D-1')?.decisionId).toBe('D-2')
+  expect(nextDecision(list, [], 'D-3')).toBeNull()
+  expect(nextDecision(list, [], 'D-9')).toBeNull()
+})
+
+test('롤백 · 규칙 값 표기', () => {
+  expect(formatChange({ desiredCount: 4 }, { desiredCount: 2 })).toBe('desiredCount 4 → 2')
+  expect(formatChange(null, { lockdownLevel: 0 })).toBe('lockdownLevel — → 0')
+  expect(formatChange(null, null)).toBe('—')
+  expect(formatRuleValue('was_p95_high', 1.04)).toBe('1040ms')
+  expect(formatRuleValue('was_req_per_task_high', 0.92)).toBe('92%')
+  expect(formatRuleValue('new_rule', 0.123)).toBe('0.123')
 })
 
 test('decisionId 형식과 조치 표기', () => {

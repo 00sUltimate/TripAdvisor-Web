@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
+  ACTIVE_STATUSES,
   DECISION_NOT_FOUND,
   GUARDRAIL_LABELS,
   REFRESH_MS,
@@ -11,10 +12,13 @@ import {
   decisionActions,
   expiresAt,
   formatAction,
+  formatChange,
+  formatRuleValue,
   formatRemaining,
   nextDecision,
   observeProgress,
   parseDecisionId,
+  STATE_MOVED,
   type ActionSpec,
 } from '../features/aiops/aiopsModel'
 import { ConfirmActionModal } from '../features/aiops/ConfirmActionModal'
@@ -22,7 +26,7 @@ import { MetricCharts } from '../features/aiops/MetricCharts'
 import { RunbookModal } from '../features/aiops/RunbookModal'
 import { useForbidden } from '../features/aiops/useForbidden'
 import { useNow } from '../features/aiops/useNow'
-import { fetchDecision, fetchDecisionMetrics, fetchDecisions, fetchEvents, postDecisionCommand, type Decision, type DecisionStatus } from '../lib/api/aiops'
+import { fetchDecision, fetchDecisionMetrics, fetchDecisions, fetchEvents, postDecisionCommand, type Decision } from '../lib/api/aiops'
 import { ApiError, describeApiError } from '../lib/api/client'
 import { localTime } from '../lib/localDate'
 import { Button } from '../ui/controls'
@@ -30,7 +34,6 @@ import { ErrorBanner, Skeleton } from '../ui/feedback'
 import { StatusBadge } from '../ui/status'
 import { useToast } from '../ui/useToast'
 
-const ACTIVE: DecisionStatus[] = ['PENDING_APPROVAL', 'APPROVED', 'RUNNING', 'MANUAL_ACTION_REQUIRED']
 const json = (v: unknown) => JSON.stringify(v, null, 2)
 
 // S07 결정 상세 — 왜 그렇게 판단했는지 (트리거 · AI 진단 · 가드레일 · 타임라인 · 지표) 와 지금 할 수 있는 조치.
@@ -47,7 +50,7 @@ function DecisionPage({ decisionId }: { decisionId: string | null }) {
     queryFn: ({ signal }) => fetchDecision(decisionId!, signal),
     enabled: decisionId !== null,
     // 대기 · 진행 중인 결정은 Agent 가 상태를 바꾼다 — 대시보드와 같은 주기로 새로 받는다.
-    refetchInterval: (q) => (q.state.data && ACTIVE.includes(q.state.data.status) ? REFRESH_MS : false),
+    refetchInterval: (q) => (q.state.data && ACTIVE_STATUSES.includes(q.state.data.status) ? REFRESH_MS : false),
   })
   useForbidden(decision.error)
   const notFound = decision.error instanceof ApiError && decision.error.code === 'ERR_DECISION_NOT_FOUND'
@@ -87,9 +90,19 @@ function DecisionPage({ decisionId }: { decisionId: string | null }) {
 function DecisionView({ decisionId, decision, onExpire }: { decisionId: string; decision: Decision; onExpire: () => unknown }) {
   const [confirming, setConfirming] = useState<ActionSpec | null>(null)
   const [runbook, setRunbook] = useState(false)
+  const [moved, setMoved] = useState(0)
+  const toast = useToast()
   const headingRef = useRef<HTMLHeadingElement>(null)
   const { status } = decision
   const actions = decisionActions(decision)
+  // 확인 모달이 열린 사이 갱신으로 그 조치를 더 할 수 없게 되면 모달을 닫고 알린다 (렌더 중 state 조정).
+  if (confirming && !actions.some((a) => a.command === confirming.command)) {
+    setConfirming(null)
+    setMoved((n) => n + 1)
+  }
+  useEffect(() => {
+    if (moved) toast({ tone: 'info', message: STATE_MOVED })
+  }, [moved, toast])
   const until = expiresAt(decision)
   const running = status === 'APPROVED' || status === 'RUNNING'
   const now = useNow(until !== null || running)
@@ -205,40 +218,43 @@ function DecisionView({ decisionId, decision, onExpire }: { decisionId: string; 
   )
 }
 
+const recentEventsQuery = {
+  queryKey: ['aiops', 'events', 'all'],
+  queryFn: ({ signal }: { signal: AbortSignal }) => fetchEvents(null, signal),
+} as const
+
 function Reasoning({ decision }: { decision: Decision }) {
   const out = decision.aiOutput
-  const event = useQuery({
-    queryKey: ['aiops', 'events', 'all'],
-    queryFn: ({ signal }) => fetchEvents(null, signal),
-    enabled: decision.eventId !== null,
-  })
+  const event = useQuery({ ...recentEventsQuery, enabled: decision.eventId !== null })
   // shortcut: 이벤트 단건 API 가 없어 최근 이벤트 목록에서 찾는다, 오래된 결정은 트리거가 안 보일 수 있다 — 단건 API 가 생기면 바꾼다.
   const trigger = event.data?.items.find((e) => e.eventId === decision.eventId)
-  const change = (rec: Record<string, number> | null) => (rec ? Object.entries(rec).map(([k, v]) => `${k} ${v}`).join(', ') : '—')
   const { passed, violations } = decision.guardrail
+  // 롤백 결정은 원 결정의 트리거 · 진단을 그대로 싣는다 — 이 결정의 판단처럼 보이지 않게 원 결정 것임을 밝힌다.
+  const rollback = decision.kind === 'ROLLBACK'
+  const of = rollback ? ' (원 결정)' : ''
 
   return (
     <section className="aiops-card" aria-labelledby="aiops-reason-title">
       <h2 id="aiops-reason-title">판단 근거</h2>
       <dl className="aiops-facts">
-        <dt>트리거</dt>
+        <dt>{`트리거${of}`}</dt>
         <dd>
           {decision.eventId === null
             ? '이벤트 없이 만든 결정이에요.'
             : trigger
-              ? `${trigger.target}: ${trigger.rules.map((r) => `${r.name} ${r.value} (임계 ${r.threshold}, ${r.severity})`).join(' / ')}`
+              ? `${trigger.target}: ${trigger.rules.map((r) => `${r.name} ${formatRuleValue(r.name, r.value)} (임계 ${formatRuleValue(r.name, r.threshold)}, ${r.severity})`).join(' / ')}`
               : event.isError
                 ? `트리거 이벤트를 불러오지 못했어요. (${decision.eventId})`
                 : event.isPending
                   ? '불러오는 중'
                   : `최근 이벤트에서 ${decision.eventId} 를 찾지 못했어요.`}
         </dd>
-        <dt>AI 진단</dt>
+        <dt>{`AI 진단${of}`}</dt>
         <dd>{out ? `${out.diagnosis} (신뢰도 ${out.confidence.toFixed(2)})` : `AI 응답 없음${decision.aiError ? ` (${decision.aiError})` : ''}`}</dd>
-        <dt>AI 조치</dt>
-        <dd>{out ? `${formatAction(out.action, out.params)} — ${out.reason}` : '—'}</dd>
+        <dt>{rollback ? '조치' : 'AI 조치'}</dt>
+        <dd>{rollback ? `롤백 — 조치 전 값으로 복원 (${formatChange(decision.before, decision.after)})` : out ? `${formatAction(out.action, out.params)} — ${out.reason}` : '—'}</dd>
         <dt>변경</dt>
-        <dd>{`${change(decision.before)} → ${change(decision.after)}`}</dd>
+        <dd>{formatChange(decision.before, decision.after)}</dd>
         <dt>가드레일</dt>
         <dd>
           {passed ? (
@@ -275,10 +291,12 @@ function Metrics({ decisionId, markerMs }: { decisionId: string; markerMs: numbe
   )
 }
 
-// 재진단 결정 링크 (명세 S07 완료 상태). 목록의 다음 결정으로 추정한다 (aiopsModel.nextDecision).
+// 재진단 결정 링크 (명세 S07 완료 상태). 재진단 이벤트의 escalatedFrom 으로 찾는다 (aiopsModel.nextDecision).
 function NextDecisionLink({ decisionId }: { decisionId: string }) {
   const list = useQuery({ queryKey: ['aiops', 'decisions'], queryFn: ({ signal }) => fetchDecisions(signal) })
-  const next = list.data && nextDecision(list.data.items, decisionId)
+  const events = useQuery(recentEventsQuery)
+  // 이벤트 조회가 끝나기 전 (또는 실패) 에는 추정으로 잘못 잇지 않도록 기다린다. 실패면 추정을 쓴다.
+  const next = list.data && !events.isPending && nextDecision(list.data.items, events.data?.items ?? [], decisionId)
   if (!next) return null
   return (
     <p>

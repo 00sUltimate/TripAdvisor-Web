@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient } from '@tanstack/react-query'
 import { MemoryRouter, useLocation } from 'react-router-dom'
@@ -29,6 +29,8 @@ const decisions: DecisionSummary[] = [
   { decisionId: 'D-20261224-0012', target: 'ecs:was-api', diagnosis: 'WAS_SATURATION', action: 'SCALE_OUT', status: 'SUCCEEDED', createdAt: '2026-12-24T20:31:00+09:00' },
 ]
 
+const event = (eventId: string) => ({ eventId, target: 'postgres:main', rules: [], score: 1.2, status: 'OPEN', suppressReason: null, escalatedFrom: null, openedAt: '', lastFiredAt: '', closedAt: null })
+
 function Where() {
   const { pathname } = useLocation()
   return <output data-testid="where">{pathname}</output>
@@ -36,14 +38,16 @@ function Where() {
 const where = () => screen.getByTestId('where').textContent
 
 function renderAt(path: string) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
-    <AppProviders client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <AppProviders client={client}>
       <MemoryRouter initialEntries={[path]}>
         <Where />
         <App />
       </MemoryRouter>
     </AppProviders>,
   )
+  return client
 }
 
 type Handler = (init?: RequestInit, url?: URL) => Response | Promise<Response>
@@ -71,7 +75,10 @@ beforeEach(() => {
   tokenStore.clear()
   localStorage.setItem('endlesstrip.refreshToken', 'r-0')
 })
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
 
 test('요약 바 · 수동 조치 경보 · 결정 목록 (최신순) 을 보이고 결정 상세로 잇는다', async () => {
   const fetchMock = stubApi({})
@@ -106,7 +113,7 @@ test('stale 대상이 있으면 요약 바에 "지표 수집 지연" 경고, 승
   stubApi({
     'GET /api/v1/aiops/status': () => json(200, { ...baseStatus, stale: ['postgres:main'] }),
     'GET /api/v1/aiops/decisions': () => json(200, page([{ ...decisions[2], decisionId: 'D-20261224-0020', status: 'PENDING_APPROVAL' }])),
-    'GET /api/v1/aiops/events': () => json(200, page([{ eventId: 'E-1' }, { eventId: 'E-2' }])),
+    'GET /api/v1/aiops/events': () => json(200, page([event('E-1'), event('E-2')])),
   })
   renderAt('/ops')
   expect(await screen.findByText('지표 수집 지연: postgres:main — 이 대상은 판단을 보류해요.')).toBeInTheDocument()
@@ -121,7 +128,7 @@ test('결정이 없으면 빈 상태 문구를 보인다', async () => {
   expect(await screen.findByText('최근 24시간 동안 감지된 이벤트가 없어요.')).toBeInTheDocument()
 })
 
-test('실행 모드 전환: 확인 모달을 거쳐 PUT /mode 하고 새 모드를 보인다. 취소하면 요청 없이 선택 상자로 포커스가 돌아간다', async () => {
+test('실행 모드: 선택 상자를 바꿔도 (키보드 화살표 포함) 모달이 뜨지 않고, [모드 변경] 을 눌러야 확인 모달을 연다. 취소하면 고른 값을 서버 값으로 되돌린다', async () => {
   let mode = 'SUPERVISED'
   const fetchMock = stubApi({
     'GET /api/v1/aiops/status': () => json(200, { ...baseStatus, mode }),
@@ -133,20 +140,133 @@ test('실행 모드 전환: 확인 모달을 거쳐 PUT /mode 하고 새 모드�
   const user = userEvent.setup()
   renderAt('/ops')
   const select = await screen.findByRole('combobox', { name: '실행 모드' })
+  const apply = screen.getByRole('button', { name: '모드 변경' })
   await waitFor(() => expect(select).toHaveValue('SUPERVISED'))
-  await user.selectOptions(select, 'AUTO')
+  expect(apply).toHaveAttribute('aria-disabled', 'true')
+  // 고른 값이 현재 값과 같으면 눌러도 열리지 않는다.
+  await user.click(apply)
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  // 화살표 키로 값이 바뀌는 것과 같은 change 이벤트를 연달아 보낸다.
+  fireEvent.change(select, { target: { value: 'DRY_RUN' } })
+  fireEvent.change(select, { target: { value: 'AUTO' } })
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(select).toHaveValue('AUTO')
+  expect(apply).toHaveAttribute('aria-disabled', 'false')
+
+  await user.click(apply)
   await user.click(within(screen.getByRole('dialog', { name: '실행 모드를 바꿀까요?' })).getByRole('button', { name: '취소' }))
-  expect(select).toHaveFocus()
+  expect(apply).toHaveFocus()
   expect(select).toHaveValue('SUPERVISED')
   expect(callsTo(fetchMock, 'PUT /api/v1/aiops/mode')).toHaveLength(0)
 
   await user.selectOptions(select, 'AUTO')
+  await user.click(apply)
   const dialog = screen.getByRole('dialog')
   expect(within(dialog).getByText('SUPERVISED → AUTO. 가드레일을 통과하면 자동으로 실행해요.')).toBeInTheDocument()
   await user.click(within(dialog).getByRole('button', { name: '모드 전환' }))
   expect(await screen.findByText('실행 모드를 AUTO 로 바꿨어요.')).toBeInTheDocument()
   await waitFor(() => expect(select).toHaveValue('AUTO'))
   expect(callsTo(fetchMock, 'PUT /api/v1/aiops/mode')).toHaveLength(1)
+})
+
+test('모드 PUT 실패: 모달에 오류를 보이고 닫지 않는다', async () => {
+  stubApi({ 'PUT /api/v1/aiops/mode': () => problem(500, 'ERR_INTERNAL') })
+  const user = userEvent.setup()
+  renderAt('/ops')
+  const select = await screen.findByRole('combobox', { name: '실행 모드' })
+  await waitFor(() => expect(select).toHaveValue('SUPERVISED'))
+  await user.selectOptions(select, 'OFF')
+  await user.click(screen.getByRole('button', { name: '모드 변경' }))
+  const dialog = screen.getByRole('dialog')
+  await user.click(within(dialog).getByRole('button', { name: '모드 전환' }))
+  expect(await within(dialog).findByText('일시적인 오류가 발생했어요. 잠시 후 다시 시도해 주세요.')).toBeInTheDocument()
+  expect(screen.getByRole('dialog')).toBeInTheDocument()
+})
+
+test('상태 API 가 실패하면 헤더 모드는 "확인 실패" (busy 아님) 이고 전환은 막히며, [다시 시도] 로 다시 받는다', async () => {
+  let fail = true
+  stubApi({ 'GET /api/v1/aiops/status': () => (fail ? problem(500, 'ERR_INTERNAL') : json(200, baseStatus)) })
+  const user = userEvent.setup()
+  renderAt('/ops')
+  const select = await screen.findByRole('combobox', { name: '실행 모드' })
+  expect(select).toHaveAttribute('aria-busy', 'true')
+  await waitFor(() => expect(within(select).getByRole('option', { name: '확인 실패' })).toBeInTheDocument())
+  expect(select).toHaveAttribute('aria-busy', 'false')
+  expect(screen.queryByRole('button', { name: '모드 변경' })).not.toBeInTheDocument()
+  fail = false
+  const header = screen.getByRole('navigation', { name: '운영 메뉴' })
+  await user.click(within(header).getByRole('button', { name: '다시 시도' }))
+  await waitFor(() => expect(select).toHaveValue('SUPERVISED'))
+  expect(screen.getByRole('button', { name: '모드 변경' })).toHaveAttribute('aria-disabled', 'true')
+})
+
+test('모르는 실행 모드는 OFF 등으로 보이지 않고 "알 수 없음 (원문)" 으로 보이며, 전환 문구에서도 추측하지 않는다', async () => {
+  stubApi({ 'GET /api/v1/aiops/status': () => json(200, { ...baseStatus, mode: 'TURBO' }) })
+  const user = userEvent.setup()
+  renderAt('/ops')
+  const select = await screen.findByRole('combobox', { name: '실행 모드' })
+  await waitFor(() => expect(select).toHaveValue('TURBO'))
+  expect(select).toHaveDisplayValue('알 수 없음 (TURBO)')
+  await user.selectOptions(select, 'DRY_RUN')
+  await user.click(screen.getByRole('button', { name: '모드 변경' }))
+  expect(within(screen.getByRole('dialog')).getByText(/^알 수 없음 \(TURBO\) → DRY_RUN\./)).toBeInTheDocument()
+})
+
+test('모르는 결정 상태가 와도 목록이 그려지고 원문을 중립 표시로 보인다', async () => {
+  stubApi({ 'GET /api/v1/aiops/decisions': () => json(200, page([{ ...decisions[2], status: 'PAUSED_BY_HUMAN' }])) })
+  renderAt('/ops')
+  expect(await screen.findByText('알 수 없는 상태 (PAUSED_BY_HUMAN)')).toBeInTheDocument()
+  expect(screen.getByText('알 수 없는 상태 (PAUSED_BY_HUMAN)').closest('.ui-status')).toHaveClass('ui-status--neutral')
+})
+
+test('롤백 결정 행은 원 결정 링크와 실제 복원 값으로 보인다 (원 결정의 조치처럼 보이지 않는다)', async () => {
+  stubApi({
+    'GET /api/v1/aiops/decisions': () =>
+      json(200, page([{ ...decisions[2], decisionId: 'D-20261224-0016', kind: 'ROLLBACK', rollbackOf: 'D-20261224-0012', before: { desiredCount: 4 }, after: { desiredCount: 2 }, status: 'RUNNING' }, { ...decisions[2], kind: 'ACTION' }])),
+  })
+  renderAt('/ops')
+  const rows = within(await screen.findByRole('table')).getAllByRole('row').slice(1)
+  const cells = within(rows[0]).getAllByRole('cell')
+  expect(cells[3]).toHaveTextContent('롤백 · 원 결정 D-20261224-0012')
+  expect(within(cells[3]).getByRole('link')).toHaveAttribute('href', '/ops/decisions/D-20261224-0012')
+  expect(cells[4]).toHaveTextContent('복원 desiredCount 4 → 2')
+  expect(within(rows[0]).queryByText('SCALE_OUT')).not.toBeInTheDocument()
+  expect(within(rows[1]).getByText('SCALE_OUT')).toBeInTheDocument()
+})
+
+test.each(['GET /api/v1/aiops/decisions', 'GET /api/v1/aiops/events'])('%s 403 이어도 S02 (/) 로 보낸다', async (key) => {
+  stubApi({ [key]: () => problem(403, 'ERR_FORBIDDEN') })
+  renderAt('/ops')
+  await waitFor(() => expect(where()).toBe('/'))
+})
+
+test('데이터가 있는 상태에서 결정 목록 · 이벤트 갱신이 실패하면 마지막 값을 두고 경고를 보인다', async () => {
+  let fail = false
+  stubApi({
+    'GET /api/v1/aiops/decisions': () => (fail ? problem(500, 'ERR_INTERNAL') : json(200, page(decisions))),
+    'GET /api/v1/aiops/events': () => (fail ? problem(500, 'ERR_INTERNAL') : json(200, page([event('E-1')]))),
+  })
+  const client = renderAt('/ops')
+  expect(await screen.findByText('열린 이벤트 1건')).toBeInTheDocument()
+  fail = true
+  await act(() => client.refetchQueries({ queryKey: ['aiops'] }))
+  expect(await screen.findByText(/^결정 목록을 새로 받지 못했어요\./)).toBeInTheDocument()
+  expect(screen.getByText(/^열린 이벤트를 새로 받지 못했어요\./)).toBeInTheDocument()
+  expect(screen.getByText('D-20261224-0012')).toBeInTheDocument()
+  expect(screen.getByText('열린 이벤트 1건')).toBeInTheDocument()
+})
+
+test('요약 바 · 결정 목록 · 열린 이벤트를 30초마다 다시 받는다', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  const fetchMock = stubApi({})
+  renderAt('/ops')
+  await screen.findByRole('table')
+  const count = () => ['status', 'decisions', 'events'].map((k) => callsTo(fetchMock, `GET /api/v1/aiops/${k}`).length)
+  const before = count()
+  await act(() => vi.advanceTimersByTimeAsync(29_000))
+  expect(count()).toEqual(before)
+  await act(() => vi.advanceTimersByTimeAsync(1_500))
+  expect(count()).toEqual(before.map((n) => n + 1))
 })
 
 test('상태 API 403: S02 (/) 로 보내고 권한 안내를 띄운다', async () => {

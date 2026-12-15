@@ -4,11 +4,18 @@ import type { ExecutionMode } from './endpoints'
 
 // AIOps Agent 콘솔 API (명세 4-7). ALB 가 /api/v1/aiops/* 를 Agent 로 보내고, Agent 는 WAS 와 같은 JWT 로 ADMIN 만 받는다.
 export type { DecisionStatus }
+// 열거형은 Agent 가 값을 늘릴 수 있다 — 모르는 값도 받아 원문 그대로 보인다 (응답 전체를 버리지 않는다).
+export type Open<T extends string> = T | (string & {})
 export type DecisionAction = 'SCALE_OUT' | 'SCALE_IN' | 'DB_LOCKDOWN' | 'DB_LOCKDOWN_RELEASE' | 'NO_ACTION'
+export type DecisionKind = 'ACTION' | 'ROLLBACK'
 export type ActionParams = { desiredCount?: number; level?: number }
+export type ActionValues = Record<string, number>
+
+export const EXECUTION_MODES: readonly ExecutionMode[] = ['OFF', 'DRY_RUN', 'SUPERVISED', 'AUTO']
+export const isKnownMode = (v: string): v is ExecutionMode => (EXECUTION_MODES as readonly string[]).includes(v)
 
 export interface AiopsStatus {
-  mode: ExecutionMode
+  mode: Open<ExecutionMode>
   wasTasks: { running: number; desired: number; min: number; max: number }
   p95Ms: number
   error5xxRate: number // 비율 (0~1)
@@ -18,15 +25,21 @@ export interface AiopsStatus {
   activeDecisionId: string | null
 }
 
+// 명세 목록 필드 (decisionId · target · diagnosis · action · status · createdAt) 에 결정 문서 (4-2) 의 같은 이름 필드를 더 받는다.
+// 오면 L1 · L2 · L3 와 롤백 (원 결정 · 복원 값) 을 구분해 보이고, 없으면 명세 필드만으로 보인다.
 export interface DecisionSummary {
   decisionId: string
   target: string
   diagnosis: string | null
-  action: DecisionAction | null
-  // 명세 목록 필드 밖이다. 오면 L1 · L2 · L3 를 구분해 보이고, 없으면 조치 이름만 보인다.
-  params?: ActionParams | null
-  status: DecisionStatus
+  action: Open<DecisionAction> | null
+  status: Open<DecisionStatus>
   createdAt: string
+  params?: ActionParams | null
+  kind?: Open<DecisionKind>
+  rollbackOf?: string | null
+  eventId?: string | null
+  before?: ActionValues | null
+  after?: ActionValues | null
 }
 
 export interface EventRule {
@@ -52,7 +65,7 @@ export interface AiOutput {
   optimize: boolean
   diagnosis: string
   target: string
-  action: DecisionAction
+  action: Open<DecisionAction>
   params: ActionParams
   reason: string
   confidence: number
@@ -61,19 +74,19 @@ export interface AiOutput {
 // aiops_decisions 문서 (명세 4-2). 식별자는 경로의 decisionId 를 쓴다.
 export interface Decision {
   eventId: string | null
-  kind: 'ACTION' | 'ROLLBACK'
+  kind: Open<DecisionKind>
   rollbackOf: string | null
   policyVersion: number
-  mode: ExecutionMode
-  decidedBy: 'AI' | 'DEFAULT_POLICY'
+  mode: Open<ExecutionMode>
+  decidedBy: Open<'AI' | 'DEFAULT_POLICY'>
   aiInput: unknown
   aiOutput: AiOutput | null
   aiError: string | null
   aiLatencyMs: number | null
   guardrail: { passed: boolean; violations: string[] }
-  status: DecisionStatus
-  before: Record<string, number> | null
-  after: Record<string, number> | null
+  status: Open<DecisionStatus>
+  before: ActionValues | null
+  after: ActionValues | null
   timeline: { at: string; step: string }[]
   approvedBy: number | null
   manualCompletedBy: number | null
@@ -81,7 +94,7 @@ export interface Decision {
 
 export interface MetricSeries {
   name: string
-  points: [number, number][] // [epochSec, value]
+  points: [number, number | null][] // [epochSec, value], 수집 공백은 null
 }
 export interface DecisionMetrics {
   from: string
@@ -110,35 +123,96 @@ function call<T>(path: string, options: CallOptions = {}): Promise<T> {
   return apiFetch<T>(path, { ...options, auth: true })
 }
 
-// Agent 는 별도 배포물이라 계약이 어긋날 수 있다 — 화면이 깨지기 전에 형태가 틀린 응답을 오류로 바꾼다.
-function expectShape<T>(value: T, ok: (v: T) => boolean): T {
-  if (!value || typeof value !== 'object' || !ok(value)) throw new ApiError({ status: 200, code: 'ERR_UNKNOWN', detail: 'malformed AIOps response' })
+// Agent 는 별도 배포물이라 계약이 어긋날 수 있다 — 화면이 렌더 중에 깨지기 전에 형태가 틀린 응답을 오류로 바꾼다.
+// 화면이 읽는 필드만 검사한다. 열거형은 문자열인지만 보고, 모르는 값은 화면이 원문으로 보인다.
+type Check = (v: unknown) => boolean
+const obj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+const str: Check = (v) => typeof v === 'string'
+const num: Check = (v) => typeof v === 'number' && Number.isFinite(v)
+const bool: Check = (v) => typeof v === 'boolean'
+const nullable = (c: Check): Check => (v) => v === null || c(v)
+const optional = (c: Check): Check => (v) => v === undefined || v === null || c(v)
+const arrayOf = (c: Check): Check => (v) => Array.isArray(v) && v.every(c)
+const shape = (fields: Record<string, Check>): Check => (v) => obj(v) && Object.entries(fields).every(([k, c]) => c(v[k]))
+const numbers: Check = (v) => obj(v) && Object.values(v).every(num)
+
+const statusShape = shape({
+  mode: str,
+  wasTasks: shape({ running: num, desired: num, min: num, max: num }),
+  p95Ms: num,
+  error5xxRate: num,
+  pgConnUsage: num,
+  lockdownLevel: num,
+  stale: arrayOf(str),
+  activeDecisionId: nullable(str),
+})
+const summaryShape = shape({
+  decisionId: str,
+  target: str,
+  diagnosis: nullable(str),
+  action: nullable(str),
+  status: str,
+  createdAt: str,
+  params: optional(numbers),
+  kind: optional(str),
+  rollbackOf: optional(str),
+  eventId: optional(str),
+  before: optional(numbers),
+  after: optional(numbers),
+})
+const eventShape = shape({
+  eventId: str,
+  target: str,
+  status: str,
+  escalatedFrom: nullable(str),
+  rules: arrayOf(shape({ name: str, value: num, threshold: num, severity: str })),
+})
+const decisionShape = shape({
+  eventId: nullable(str),
+  kind: str,
+  rollbackOf: nullable(str),
+  policyVersion: num,
+  mode: str,
+  decidedBy: str,
+  aiOutput: nullable(shape({ diagnosis: str, action: str, params: numbers, reason: str, confidence: num })),
+  aiError: nullable(str),
+  aiLatencyMs: nullable(num),
+  guardrail: shape({ passed: bool, violations: arrayOf(str) }),
+  status: str,
+  before: nullable(numbers),
+  after: nullable(numbers),
+  timeline: arrayOf(shape({ at: str, step: str })),
+})
+const point: Check = (p) => Array.isArray(p) && p.length === 2 && num(p[0]) && nullable(num)(p[1])
+const metricsShape = shape({ series: arrayOf(shape({ name: str, points: arrayOf(point) })) })
+const pageOf = (item: Check): Check => shape({ items: arrayOf(item) })
+
+function expectShape<T>(value: T, ok: Check): T {
+  if (!ok(value)) throw new ApiError({ status: 200, code: 'ERR_UNKNOWN', detail: 'malformed AIOps response' })
   return value
 }
-const isPage = <T,>(v: Page<T>) => Array.isArray(v.items)
 
 const BASE = '/api/v1/aiops'
 export const AIOPS_PAGE_SIZE = 20
 const LOOKUP_PAGE_SIZE = 50
 
-export const fetchAiopsStatus = async (signal?: AbortSignal) =>
-  expectShape(await call<AiopsStatus>(`${BASE}/status`, { signal }), (v) => typeof v.wasTasks === 'object' && v.wasTasks !== null && Array.isArray(v.stale))
+export const fetchAiopsStatus = async (signal?: AbortSignal) => expectShape(await call<AiopsStatus>(`${BASE}/status`, { signal }), statusShape)
 
 export const fetchDecisions = async (signal?: AbortSignal) =>
-  expectShape(await call<Page<DecisionSummary>>(`${BASE}/decisions?page=0&size=${AIOPS_PAGE_SIZE}`, { signal }), isPage)
+  expectShape(await call<Page<DecisionSummary>>(`${BASE}/decisions?page=0&size=${AIOPS_PAGE_SIZE}`, { signal }), pageOf(summaryShape))
 
-// status 를 주면 그 상태의 이벤트만, 없으면 최근 이벤트를 넉넉히 받는다 (결정 상세의 트리거 조회용).
+// status 를 주면 그 상태의 이벤트만, 없으면 최근 이벤트를 넉넉히 받는다 (결정 상세의 트리거 · 재진단 조회용).
 export const fetchEvents = async (status: string | null, signal?: AbortSignal) => {
   const params = new URLSearchParams({ page: '0', size: String(status ? AIOPS_PAGE_SIZE : LOOKUP_PAGE_SIZE) })
   if (status) params.set('status', status)
-  return expectShape(await call<Page<AiopsEvent>>(`${BASE}/events?${params}`, { signal }), isPage)
+  return expectShape(await call<Page<AiopsEvent>>(`${BASE}/events?${params}`, { signal }), pageOf(eventShape))
 }
 
 export const fetchDecision = async (decisionId: string, signal?: AbortSignal) =>
-  expectShape(await call<Decision>(`${BASE}/decisions/${decisionId}`, { signal }), (v) => Array.isArray(v.timeline) && typeof v.guardrail === 'object')
+  expectShape(await call<Decision>(`${BASE}/decisions/${decisionId}`, { signal }), decisionShape)
 
 export const fetchDecisionMetrics = async (decisionId: string, signal?: AbortSignal) =>
-  expectShape(await call<DecisionMetrics>(`${BASE}/decisions/${decisionId}/metrics`, { signal }), (v) => Array.isArray(v.series))
+  expectShape(await call<DecisionMetrics>(`${BASE}/decisions/${decisionId}/metrics`, { signal }), metricsShape)
 
 export type DecisionCommand = 'approve' | 'reject' | 'rollback' | 'manual-complete'
 // 코멘트는 선택이다 — 비었으면 보내지 않는다.

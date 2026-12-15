@@ -1,8 +1,9 @@
-import { beforeEach, expect, test } from 'vitest'
-import type { AiopsStatus, Decision, DecisionSummary, Page } from '../../../lib/api/aiops'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import type { AiopsStatus, Decision, DecisionMetrics, DecisionSummary, Page } from '../../../lib/api/aiops'
 import { mockFetch, resetMock } from './mockAiops'
 
 beforeEach(() => resetMock())
+afterEach(() => vi.useRealTimers())
 const list = () => mockFetch<Page<DecisionSummary>>('/api/v1/aiops/decisions?page=0&size=20', {})
 const post = (id: string, command: string, comment = '') => mockFetch(`/api/v1/aiops/decisions/${id}/${command}`, { method: 'POST', body: { comment } })
 
@@ -29,14 +30,29 @@ test('조치 완료 → MANUAL_DONE, 감독 모드면 해제 결정이 승인 �
   expect((await mockFetch<Decision>(`/api/v1/aiops/decisions/${release.decisionId}`, {})).status).toBe('RUNNING')
 })
 
-test('롤백은 원 결정을 ROLLED_BACK 으로 닫고 롤백 결정을 새로 만든다. #409 코멘트는 409 를 재현한다', async () => {
+test('롤백 202 는 RUNNING 롤백 결정 (before / after 반전) 을 만들고, 관찰이 끝나야 원 결정을 ROLLED_BACK 으로 닫는다. #409 는 409 를 재현한다', async () => {
   const sc2 = (await list()).items[3].decisionId
   await expect(post(sc2, 'rollback', '#409')).rejects.toMatchObject({ status: 409 })
   await post(sc2, 'rollback')
-  const items = (await list()).items
+  let items = (await list()).items
+  expect(items.find((d) => d.decisionId === sc2)?.status).toBe('SUCCEEDED')
+  expect([items[0].kind, items[0].rollbackOf, items[0].status, items[0].before, items[0].after]).toEqual(['ROLLBACK', sc2, 'RUNNING', { desiredCount: 4 }, { desiredCount: 2 }])
+  // 진행 중인 롤백이 있으면 다시 시작하지 않는다.
+  await expect(post(sc2, 'rollback')).rejects.toMatchObject({ status: 409 })
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  vi.setSystemTime(Date.now() + 60_000)
+  items = (await list()).items
+  vi.useRealTimers()
   expect(items.find((d) => d.decisionId === sc2)?.status).toBe('ROLLED_BACK')
-  const rb = await mockFetch<Decision>(`/api/v1/aiops/decisions/${items[0].decisionId}`, {})
-  expect([rb.kind, rb.rollbackOf, rb.before, rb.after]).toEqual(['ROLLBACK', sc2, { desiredCount: 4 }, { desiredCount: 2 }])
+  expect(items[0].status).toBe('SUCCEEDED')
+  expect((await mockFetch<AiopsStatus>('/api/v1/aiops/status', {})).wasTasks.desired).toBe(2)
+})
+
+test('지표 시계열은 지금 시각까지만 준다', async () => {
+  const l3 = (await list()).items[0].decisionId
+  const { series } = await mockFetch<DecisionMetrics>(`/api/v1/aiops/decisions/${l3}/metrics`, {})
+  expect(series.length).toBeGreaterThan(0)
+  for (const s of series) expect(Math.max(...s.points.map((p) => p[0])) * 1000).toBeLessThanOrEqual(Date.now())
 })
 
 test('#409 코멘트로 승인 대기 · 수동 조치를 처리하면 만료된 것처럼 바뀌고 409 다', async () => {

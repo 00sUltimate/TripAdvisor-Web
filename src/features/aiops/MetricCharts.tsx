@@ -19,13 +19,15 @@ const W = 320
 const H = 150
 const PAD = { left: 52, right: 10, top: 10, bottom: 24 }
 
-const nearest = (points: [number, number][], sec: number) =>
+type Point = [number, number]
+const nearest = (points: Point[], sec: number) =>
   points.reduce((best, p) => (Math.abs(p[0] - sec) < Math.abs(best[0] - sec) ? p : best), points[0])
 
 export function MetricCharts({ series, markerSec }: { series: MetricSeries[]; markerSec: number | null }) {
   const [showTable, setShowTable] = useState(false)
   const tablesId = useId()
-  const drawable = series.filter((s) => s.points.length > 0)
+  // 수집 공백 (null) 만 있는 지표는 그릴 것이 없다.
+  const drawable = series.filter((s) => s.points.some((p) => p[1] !== null))
   if (drawable.length === 0) return <p className="aiops-muted">이 결정 구간의 지표가 없어요.</p>
   return (
     <>
@@ -57,7 +59,7 @@ export function MetricCharts({ series, markerSec }: { series: MetricSeries[]; ma
                 {s.points.map(([sec, v]) => (
                   <tr key={sec}>
                     <td>{localTime(new Date(sec * 1000))}</td>
-                    <td>{meta.format(v)}</td>
+                    <td>{v === null ? '수집 공백' : meta.format(v)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -72,24 +74,32 @@ export function MetricCharts({ series, markerSec }: { series: MetricSeries[]; ma
 function MetricChart({ series, markerSec }: { series: MetricSeries; markerSec: number | null }) {
   const captionId = useId()
   const meta = metaOf(series.name)
-  const { points } = series
-  const xs = points.map((p) => p[0])
-  const ys = points.map((p) => p[1])
+  const values = series.points.filter((p): p is Point => p[1] !== null)
+  const xs = series.points.map((p) => p[0])
+  const ys = values.map((p) => p[1])
   const x0 = Math.min(...xs)
   const x1 = Math.max(...xs)
   const yMax = Math.max(...ys) * 1.1 || 1
   const yMin = Math.min(0, ...ys)
   const sx = (sec: number) => PAD.left + ((sec - x0) / (x1 - x0 || 1)) * (W - PAD.left - PAD.right)
   const sy = (v: number) => H - PAD.bottom - ((v - yMin) / (yMax - yMin)) * (H - PAD.top - PAD.bottom)
-  const path = points.map(([sec, v], i) => `${i ? 'L' : 'M'}${sx(sec).toFixed(1)},${sy(v).toFixed(1)}`).join(' ')
+  // 수집 공백 (null) 에서 선을 끊는다 — 공백 다음 점은 새 선분 (M) 으로 시작한다.
+  const path = series.points
+    .map(([sec, v], i) => (v === null ? '' : `${i === 0 || series.points[i - 1][1] === null ? 'M' : 'L'}${sx(sec).toFixed(1)},${sy(v).toFixed(1)}`))
+    .filter(Boolean)
+    .join(' ')
+  // 앞뒤가 공백인 외딴 점은 선이 안 보이므로 점으로 찍는다 (점이 1개인 지표 포함).
+  const lonely = series.points.filter(([, v], i) => v !== null && series.points[i - 1]?.[1] == null && series.points[i + 1]?.[1] == null) as Point[]
   const marker = markerSec !== null && markerSec >= x0 && markerSec <= x1 ? markerSec : null
-  const atMarker = marker !== null ? nearest(points, marker)[1] : null
-  const yTicks = [yMin, (yMin + yMax) / 2, yMax]
+  const atMarker = marker !== null ? nearest(values, marker)[1] : null
+  // 정수 지표는 눈금 값이 같은 문구로 반올림될 수 있다 — 같은 라벨은 한 번만 그린다.
+  const yTicks = [yMin, (yMin + yMax) / 2, yMax].filter((v, i, all) => all.findIndex((w) => meta.format(w) === meta.format(v)) === i)
   const summary = [
     `시작 ${meta.format(ys[0])}`,
     atMarker !== null ? `결정 시점 ${meta.format(atMarker)}` : null,
     `끝 ${meta.format(ys.at(-1)!)}`,
     `최대 ${meta.format(Math.max(...ys))}`,
+    values.length < series.points.length ? `수집 공백 ${series.points.length - values.length}구간` : null,
   ]
     .filter(Boolean)
     .join(' · ')
@@ -119,6 +129,9 @@ function MetricChart({ series, markerSec }: { series: MetricSeries; markerSec: n
         </g>
         {marker !== null && <line className="aiops-chart-marker" x1={sx(marker)} x2={sx(marker)} y1={PAD.top} y2={H - PAD.bottom} />}
         <path className="aiops-chart-line" d={path} />
+        {lonely.map(([sec, v]) => (
+          <circle key={sec} className="aiops-chart-dot" cx={sx(sec)} cy={sy(v)} r={4} />
+        ))}
       </svg>
     </figure>
   )

@@ -1994,7 +1994,7 @@ button:disabled {
 
 .aiops-facts {
   display: grid;
-  grid-template-columns: 96px minmax(0, 1fr);
+  grid-template-columns: 128px minmax(0, 1fr);
   gap: 10px 16px;
   margin: 0;
   font-size: 14px;
@@ -2255,5 +2255,46 @@ button:disabled {
   }
   .aiops-countdown {
     margin-left: 0;
+  }
+}
+
+.aiops-chart-dot {
+  fill: var(--color-brand-500);
+  stroke: var(--color-surface);
+  stroke-width: 2;
+}
+
+.aiops-mode {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.aiops-mode .ui-button {
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+
+.aiops-refresh-failed {
+  margin: 0;
+}
+
+.app-render-error {
+  display: grid;
+  justify-items: start;
+  gap: 16px;
+  max-width: 880px;
+  margin: auto;
+  padding: 40px 28px;
+}
+
+@media (max-width: 640px) {
+  .aiops-mode {
+    order: 2;
+    width: 100%;
+  }
+  .aiops-mode .ui-field {
+    flex: 1;
   }
 }

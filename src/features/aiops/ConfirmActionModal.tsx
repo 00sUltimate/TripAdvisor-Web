@@ -63,21 +63,26 @@ export function ConfirmActionModal({ title, description, confirmLabel, variant, 
     },
   })
 
+  // 처리 중에는 닫기 · Esc · 취소를 막는다 — 결과를 받기 전에 닫으면 무엇이 됐는지 알 수 없다.
+  const pending = action.isPending
+  const dismiss = () => {
+    if (!sending.current) onClose()
+  }
   return (
     <Modal
       open
       title={title}
-      onClose={onClose}
+      onClose={dismiss}
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="secondary" aria-disabled={pending} onClick={dismiss}>
             취소
           </Button>
           {/* disabled 로 하면 누른 직후 포커스가 사라진다 — aria-disabled 로 막고 중복 요청은 무시한다. */}
           <Button
             variant={variant}
-            aria-disabled={action.isPending}
-            aria-busy={action.isPending}
+            aria-disabled={pending}
+            aria-busy={pending}
             onClick={() => {
               if (sending.current) return
               sending.current = true

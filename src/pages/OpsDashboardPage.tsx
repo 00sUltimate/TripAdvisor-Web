@@ -1,7 +1,7 @@
 import { useQuery, type UseQueryResult } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { NO_EVENTS, REFRESH_MS, STALE_WARNING, formatAction, percent } from '../features/aiops/aiopsModel'
+import { NO_EVENTS, REFRESH_MS, STALE_WARNING, formatAction, formatChange, percent } from '../features/aiops/aiopsModel'
 import { statusQuery } from '../features/aiops/queries'
 import { RunbookModal } from '../features/aiops/RunbookModal'
 import { useForbidden } from '../features/aiops/useForbidden'
@@ -18,7 +18,7 @@ export default function OpsDashboardPage() {
   const status = useQuery(statusQuery)
   const decisions = useQuery({ queryKey: ['aiops', 'decisions'], queryFn: ({ signal }) => fetchDecisions(signal), refetchInterval: REFRESH_MS })
   const openEvents = useQuery({ queryKey: ['aiops', 'events', 'OPEN'], queryFn: ({ signal }) => fetchEvents('OPEN', signal), refetchInterval: REFRESH_MS })
-  useForbidden(status.error ?? decisions.error ?? openEvents.error)
+  useForbidden(status.error, decisions.error, openEvents.error)
 
   return (
     <div className="aiops-page">
@@ -35,8 +35,10 @@ export default function OpsDashboardPage() {
       </header>
       <StatusBar query={status} />
       <AlertBanners decisions={decisions.data?.items ?? []} openEvents={openEvents.data?.items.length ?? 0} />
+      <RefreshFailed query={openEvents} subject="열린 이벤트를" evenWithoutData />
       <section className="aiops-card" aria-labelledby="aiops-decisions-title">
         <h2 id="aiops-decisions-title">최근 Agent 결정</h2>
+        <RefreshFailed query={decisions} subject="결정 목록을" />
         {decisions.isError && !decisions.data ? (
           <ErrorBanner title="결정 목록을 불러오지 못했어요." description={describeApiError(decisions.error)} onRetry={() => void decisions.refetch()} />
         ) : !decisions.data ? (
@@ -93,13 +95,20 @@ function StatusBar({ query }: { query: UseQueryResult<AiopsStatus> }) {
           {`${STALE_WARNING}: ${s.stale.join(', ')} — 이 대상은 판단을 보류해요.`}
         </p>
       )}
-      {query.isError && (
-        <p className="aiops-warning" role="alert">
-          <Icon name="warning" />
-          {`상태를 새로 받지 못했어요. 마지막으로 받은 값을 보이고 있어요. (${describeApiError(query.error)})`}
-        </p>
-      )}
+      <RefreshFailed query={query} subject="상태를" />
     </section>
+  )
+}
+
+// 갱신 실패는 지운 화면 대신 마지막 값과 함께 알린다. evenWithoutData 면 처음 조회 실패도 여기서 알린다 (따로 배너가 없는 조회).
+function RefreshFailed({ query, subject, evenWithoutData = false }: { query: UseQueryResult<unknown>; subject: string; evenWithoutData?: boolean }) {
+  if (!query.isError || (query.data === undefined && !evenWithoutData)) return null
+  const what = query.data === undefined ? `${subject} 불러오지 못했어요.` : `${subject} 새로 받지 못했어요. 마지막으로 받은 값을 보이고 있어요.`
+  return (
+    <p className="aiops-warning aiops-refresh-failed" role="alert">
+      <Icon name="warning" />
+      {`${what} (${describeApiError(query.error)})`}
+    </p>
   )
 }
 
@@ -172,8 +181,21 @@ function DecisionTable({ items }: { items: DecisionSummary[] }) {
                 <Link to={`/ops/decisions/${d.decisionId}`}>{d.decisionId}</Link>
               </td>
               <td data-label="대상" className="aiops-mono">{d.target}</td>
-              <td data-label="진단">{d.diagnosis ?? '—'}</td>
-              <td data-label="조치">{formatAction(d.action, d.params)}</td>
+              {d.kind === 'ROLLBACK' ? (
+                // 롤백 결정은 원 결정의 진단 · 조치를 싣고 있다 — 원 결정의 조치처럼 보이지 않게 롤백과 실제 복원 값을 보인다.
+                <>
+                  <td data-label="진단">
+                    {'롤백 · 원 결정 '}
+                    {d.rollbackOf ? <Link to={`/ops/decisions/${d.rollbackOf}`}>{d.rollbackOf}</Link> : '—'}
+                  </td>
+                  <td data-label="조치">{d.before || d.after ? `복원 ${formatChange(d.before, d.after)}` : '롤백'}</td>
+                </>
+              ) : (
+                <>
+                  <td data-label="진단">{d.diagnosis ?? '—'}</td>
+                  <td data-label="조치">{formatAction(d.action, d.params)}</td>
+                </>
+              )}
               <td data-label="상태">
                 <StatusBadge status={d.status} />
               </td>

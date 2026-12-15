@@ -1,4 +1,4 @@
-import type { ActionParams, Decision, DecisionCommand, DecisionStatus, DecisionSummary } from '../../lib/api/aiops'
+import type { ActionParams, ActionValues, AiopsEvent, Decision, DecisionCommand, DecisionSummary } from '../../lib/api/aiops'
 
 // 명세 1-10 · 1-11 의 대기 시간 · 관찰 구간 (`[가정]` 값).
 export const PENDING_TTL_MS = 10 * 60_000
@@ -7,6 +7,8 @@ export const OBSERVE_MS = (2 + 5) * 60_000
 export const REFRESH_MS = 30_000
 
 export const DECISION_STATE_CHANGED = '상태가 바뀌어 처리할 수 없습니다.'
+// 확인 모달이 열린 사이 갱신으로 그 조치를 더 할 수 없게 됐을 때.
+export const STATE_MOVED = '상태가 바뀌었어요. 지금 상태를 확인해 주세요.'
 export const DECISION_NOT_FOUND = '결정을 찾을 수 없어요.'
 export const SESSION_CHANGED = '세션이 바뀌어 처리하지 못했어요. 다시 시도해 주세요.'
 export const NO_EVENTS = '최근 24시간 동안 감지된 이벤트가 없어요.'
@@ -22,6 +24,26 @@ export const formatAction = (action: string | null | undefined, params?: ActionP
   return action
 }
 export const percent = (ratio: number, digits = 1) => `${(ratio * 100).toFixed(digits)}%`
+// 롤백 등 실제로 바뀌는 값 (before → after). 예: desiredCount 4 → 2
+export function formatChange(before: ActionValues | null | undefined, after: ActionValues | null | undefined): string {
+  const keys = [...new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])]
+  if (keys.length === 0) return '—'
+  return keys.map((k) => `${k} ${before?.[k] ?? '—'} → ${after?.[k] ?? '—'}`).join(', ')
+}
+
+// 감지 규칙 값의 단위 (명세 1-8 표). 모르는 규칙은 원문 숫자를 그대로 보인다.
+const ms = (v: number) => `${Math.round(v * 1000)}ms`
+const pct = (v: number) => percent(v, 0)
+const RULE_FORMAT: Record<string, (v: number) => string> = {
+  was_p95_high: ms,
+  cpu_high: pct,
+  was_cpu_high: pct,
+  was_req_per_task_high: pct,
+  was_5xx_rate_high: (v) => percent(v),
+  pg_conn_usage_high: pct,
+  pg_cpu_high: pct,
+}
+export const formatRuleValue = (rule: string, v: number) => (RULE_FORMAT[rule] ?? String)(v)
 
 export interface ActionSpec {
   command: DecisionCommand
@@ -39,7 +61,7 @@ const ROLLBACK: ActionSpec = { command: 'rollback', label: '롤백', title: '조
 
 // 상태별 버튼 (명세 S07 3-2, A08 AC). 승인 대기는 [승인] [거절], 수동 조치는 승인 없이 [조치 완료 표시] (런북은 따로),
 // 성공한 조치는 [롤백]. 롤백 결정을 다시 롤백하는 경로는 명세에 없어 보이지 않는다. 그 밖 (진행 중 · 종결) 은 버튼이 없다.
-export function decisionActions(decision: Pick<Decision, 'status' | 'kind'>): ActionSpec[] {
+export function decisionActions(decision: { status: string; kind: string }): ActionSpec[] {
   switch (decision.status) {
     case 'PENDING_APPROVAL':
       return [APPROVE, REJECT]
@@ -54,7 +76,7 @@ export function decisionActions(decision: Pick<Decision, 'status' | 'kind'>): Ac
 
 // 대기 상태에 들어간 뒤로는 타임라인에 새 단계가 붙지 않는다 — 마지막 단계 시각을 대기 시작으로 본다.
 // shortcut: 문서에 만료 시각 필드가 없어 화면이 계산한다, Agent 가 expiresAt 을 내주면 그것으로 바꾼다.
-export function expiresAt(decision: Pick<Decision, 'status' | 'timeline'>): number | null {
+export function expiresAt(decision: { status: string; timeline: Decision['timeline'] }): number | null {
   const ttl = decision.status === 'PENDING_APPROVAL' ? PENDING_TTL_MS : decision.status === 'MANUAL_ACTION_REQUIRED' ? MANUAL_TTL_MS : null
   const last = decision.timeline.at(-1)
   if (ttl === null || !last) return null
@@ -80,14 +102,19 @@ export function decidedAt(decision: Pick<Decision, 'timeline'>): number | null {
   return step ? Date.parse(step.at) : null
 }
 
-// ESCALATED 의 재진단 결정. 전역 뮤텍스로 활성 결정은 하나뿐이라 바로 다음에 만들어진 결정이 재진단 결정이다.
-// shortcut: 문서에 재진단 결정 링크 필드가 없어 목록 (최신순 첫 페이지) 에서 추정한다, Agent 가 링크 필드를 내주면 바꾼다.
-export function nextDecision(list: DecisionSummary[], decisionId: string): DecisionSummary | null {
+// ESCALATED 의 재진단 결정. 재진단 이벤트의 escalatedFrom (명세 4-2) 이 이 결정을 가리키면 그 이벤트로 만든 결정이다.
+// shortcut: 목록 항목에 eventId 가 없거나 escalatedFrom 이 없는 응답이면, 전역 뮤텍스로 활성 결정이 하나뿐인 점에 기대
+// 바로 다음에 만든 결정으로 추정한다 — Agent 가 목록에 eventId 를 내주면 추정 분기를 지운다.
+export function nextDecision(list: DecisionSummary[], events: AiopsEvent[], decisionId: string): DecisionSummary | null {
+  const reDiagnosis = events.find((e) => e.escalatedFrom === decisionId)
+  if (reDiagnosis) return list.find((d) => d.eventId === reDiagnosis.eventId) ?? null
   const self = list.find((d) => d.decisionId === decisionId)
   if (!self) return null
   const after = list.filter((d) => Date.parse(d.createdAt) > Date.parse(self.createdAt))
   return after.reduce<DecisionSummary | null>((best, d) => (!best || Date.parse(d.createdAt) < Date.parse(best.createdAt) ? d : best), null)
 }
+
+export const ACTIVE_STATUSES: readonly string[] = ['PENDING_APPROVAL', 'APPROVED', 'RUNNING', 'MANUAL_ACTION_REQUIRED']
 
 export const STEP_LABELS: Record<string, string> = {
   DETECTED: '감지',
@@ -114,7 +141,7 @@ export const GUARDRAIL_LABELS: Record<string, string> = {
   DEPLOYMENT_IN_PROGRESS: '배포 진행 중',
 }
 
-export const RESULT_TEXT: Partial<Record<DecisionStatus, string>> = {
+export const RESULT_TEXT: Record<string, string> = {
   SUCCEEDED: '관찰 구간에서 지표가 회복되어 조치가 성공했어요.',
   ROLLED_BACK: '조치를 조치 전 값으로 되돌렸어요.',
   ROLLBACK_FAILED: '롤백에 실패했어요. 현재 값을 직접 확인해 주세요.',

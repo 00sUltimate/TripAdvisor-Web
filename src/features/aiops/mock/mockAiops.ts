@@ -11,7 +11,7 @@ const MIN = 60_000
 const LATENCY_MS = 250
 // 목에서는 관찰 구간 7분을 기다리지 않는다.
 const MOCK_OBSERVE_MS = 20_000
-const ACTIVE: DecisionStatus[] = ['PENDING_APPROVAL', 'APPROVED', 'RUNNING', 'MANUAL_ACTION_REQUIRED']
+const ACTIVE: readonly string[] = ['PENDING_APPROVAL', 'APPROVED', 'RUNNING', 'MANUAL_ACTION_REQUIRED']
 
 type Stored = Decision & { decisionId: string; target: string; createdAt: string; metrics: MetricSeries[] }
 
@@ -187,6 +187,9 @@ function close(d: Stored, status: DecisionStatus, now: number) {
 function finish(d: Stored, now: number) {
   close(d, 'SUCCEEDED', now)
   d.timeline.at(-1)!.step = 'VERIFIED'
+  // 롤백이 끝나야 원 결정을 ROLLED_BACK 으로 닫는다 (202 는 시작일 뿐이다).
+  const original = d.kind === 'ROLLBACK' && state.decisions.find((x) => x.decisionId === d.rollbackOf)
+  if (original) close(original, 'ROLLED_BACK', now)
   const s = state.status
   if (d.after?.desiredCount !== undefined) s.wasTasks = { ...s.wasTasks, running: d.after.desiredCount, desired: d.after.desiredCount }
   if (d.after?.lockdownLevel !== undefined) {
@@ -233,8 +236,8 @@ function proposeRelease(now: number) {
   })
 }
 
+// 롤백 결정 (명세 1-10): 원 결정의 트리거 · 진단을 싣고, 실제 조치는 before / after 를 뒤집은 복원이다.
 function rollback(d: Stored, now: number) {
-  close(d, 'ROLLED_BACK', now)
   state.seq += 1
   state.decisions.unshift({
     ...structuredClone(d),
@@ -246,7 +249,10 @@ function rollback(d: Stored, now: number) {
     status: 'RUNNING',
     before: d.after,
     after: d.before,
+    guardrail: { passed: true, violations: [] },
     timeline: [{ at: iso(now), step: 'APPLIED' }],
+    approvedBy: 1,
+    metrics: d.metrics.map((m) => series(m.name, now, m.points.at(-1)?.[1] ?? 0, m.points.at(-1)?.[1] ?? 0, (m.points.at(-1)?.[1] ?? 0) * 1.1)),
   })
 }
 
@@ -258,6 +264,11 @@ const summary = (d: Stored): DecisionSummary => ({
   params: d.aiOutput?.params ?? null,
   status: d.status,
   createdAt: d.createdAt,
+  kind: d.kind,
+  rollbackOf: d.rollbackOf,
+  eventId: d.eventId,
+  before: d.before,
+  after: d.after,
 })
 const page = <T,>(items: T[]) => ({ items, page: 0, size: items.length, totalCount: items.length })
 
@@ -290,8 +301,10 @@ function route(method: string, url: URL, body: { comment?: string; mode?: Execut
     return Object.fromEntries(Object.entries(d).filter(([k]) => !['metrics', 'decisionId', 'target', 'createdAt'].includes(k)))
   }
   if (method === 'GET' && sub === 'metrics') {
-    const points = d.metrics.flatMap((s) => s.points.map((p) => p[0]))
-    return { from: iso(Math.min(...points) * 1000), to: iso(Math.max(...points) * 1000), series: d.metrics } satisfies DecisionMetrics
+    // 아직 오지 않은 시각의 점은 없다 — 지금까지만 준다.
+    const series = d.metrics.map((m) => ({ ...m, points: m.points.filter(([sec]) => sec * 1000 <= now) }))
+    const points = series.flatMap((m) => m.points.map((p) => p[0]))
+    return { from: iso(Math.min(...points) * 1000), to: iso(Math.max(...points) * 1000), series } satisfies DecisionMetrics
   }
   if (method !== 'POST') return fail(405, 'ERR_METHOD_NOT_ALLOWED')
   if (body?.comment?.includes('#409')) {
@@ -316,9 +329,10 @@ function route(method: string, url: URL, body: { comment?: string; mode?: Execut
       proposeRelease(now)
       return { status: d.status }
     case 'rollback':
-      if (d.status !== 'SUCCEEDED' || d.kind !== 'ACTION') return stateError()
+      // 이미 롤백이 진행 중이면 다시 시작하지 않는다.
+      if (d.status !== 'SUCCEEDED' || d.kind !== 'ACTION' || state.decisions.some((x) => x.rollbackOf === d.decisionId)) return stateError()
       rollback(d, now)
-      return { status: 'ROLLED_BACK' }
+      return { status: 'RUNNING' }
     default:
       return fail(404, 'ERR_NOT_FOUND')
   }
