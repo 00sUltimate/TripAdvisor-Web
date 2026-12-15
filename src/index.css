@@ -1737,3 +1737,523 @@ button:disabled {
     height: 220px;
   }
 }
+
+/* AIOps console (S06 · S07) */
+.aiops-page {
+  display: grid;
+  align-content: start;
+  gap: 20px;
+  max-width: 1280px;
+  margin: auto;
+  padding: 40px 28px 80px;
+}
+
+.aiops-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.aiops-head h1,
+.aiops-decision-head h1 {
+  margin: 0;
+  font-size: clamp(24px, 3.4vw, 34px);
+  line-height: 1.2;
+  letter-spacing: -0.05em;
+  overflow-wrap: anywhere;
+}
+
+.aiops-eyebrow {
+  margin: 0 0 6px;
+  color: var(--color-brand-500);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.aiops-updated,
+.aiops-meta,
+.aiops-muted {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 13px;
+}
+
+.aiops-metrics {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-soft);
+}
+
+.aiops-metrics > div {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 20px 22px;
+}
+
+.aiops-metrics > div + div {
+  border-left: 1px solid var(--color-line);
+}
+
+.aiops-metrics dt {
+  color: var(--color-muted);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.aiops-metrics dd {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+
+.aiops-metrics strong {
+  font-size: 26px;
+  line-height: 1;
+  letter-spacing: -0.04em;
+}
+
+.aiops-metrics dd span {
+  color: var(--color-muted);
+  font-size: 11px;
+}
+
+.aiops-warning {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--color-warning-50);
+  color: var(--color-warning-600);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.aiops-alerts {
+  display: grid;
+  gap: 10px;
+}
+
+.aiops-alert {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 20px;
+  border: 1px solid #edccaa;
+  border-left: 5px solid var(--color-warning-600);
+  border-radius: var(--radius-sm);
+  background: #fff7e9;
+  color: var(--color-warning-600);
+}
+
+.aiops-alert--info {
+  border-color: #c9dfec;
+  border-left-color: var(--color-info-600);
+  background: var(--color-info-50);
+  color: var(--color-info-600);
+}
+
+.aiops-alert > div:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+  color: var(--color-ink);
+}
+
+.aiops-alert strong {
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.aiops-alert p {
+  margin: 4px 0 0;
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.aiops-alert-actions,
+.aiops-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.aiops-card {
+  display: grid;
+  gap: 14px;
+  padding: 22px 24px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.aiops-card h2 {
+  margin: 0;
+  font-size: 19px;
+  letter-spacing: -0.035em;
+}
+
+.aiops-table-wrap {
+  overflow-x: auto;
+}
+
+.aiops-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.aiops-table th {
+  padding: 12px;
+  background: #f8faf8;
+  color: var(--color-muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.aiops-table td {
+  padding: 14px 12px;
+  border-bottom: 1px solid var(--color-line);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.aiops-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.aiops-table a,
+.aiops-meta a,
+.aiops-result a,
+.aiops-back {
+  color: var(--color-brand-700);
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+.aiops-mono {
+  font-family: ui-monospace, monospace;
+  color: #42635b;
+}
+
+.aiops-decision-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.aiops-countdown {
+  margin: 0 0 0 auto;
+  padding: 6px 12px;
+  border-radius: 100px;
+  background: var(--color-warning-50);
+  color: var(--color-warning-600);
+  font-size: 14px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.aiops-progress {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--color-muted);
+}
+
+.aiops-progress progress {
+  width: 100%;
+  height: 10px;
+  accent-color: var(--color-brand-500);
+}
+
+.aiops-result {
+  padding: 14px 18px;
+  border-radius: var(--radius-sm);
+  background: var(--color-brand-50);
+  font-size: 14px;
+}
+
+.aiops-result p {
+  margin: 0;
+}
+
+.aiops-result p + p {
+  margin-top: 6px;
+}
+
+.aiops-facts {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 10px 16px;
+  margin: 0;
+  font-size: 14px;
+}
+
+.aiops-facts dt {
+  color: var(--color-muted);
+  font-weight: 700;
+}
+
+.aiops-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.aiops-violations {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--color-warning-600);
+  font-weight: 700;
+}
+
+.aiops-timeline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+
+.aiops-timeline li {
+  display: grid;
+  gap: 2px;
+  padding: 8px 12px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+}
+
+.aiops-timeline time {
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.aiops-chart-legend {
+  display: flex;
+  gap: 16px;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.aiops-chart-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.aiops-legend-line,
+.aiops-legend-marker {
+  display: inline-block;
+  width: 18px;
+}
+
+.aiops-legend-line {
+  border-top: 2px solid var(--color-brand-500);
+}
+
+.aiops-legend-marker {
+  border-top: 2px dashed var(--color-warning-600);
+}
+
+.aiops-charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 16px;
+}
+
+.aiops-chart {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+
+.aiops-chart figcaption {
+  display: grid;
+  gap: 2px;
+  font-size: 13px;
+}
+
+.aiops-chart figcaption span {
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.aiops-chart svg {
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.aiops-chart text {
+  fill: var(--color-muted);
+  font-size: 10px;
+}
+
+.aiops-chart-grid line {
+  stroke: var(--color-line);
+  stroke-width: 1;
+}
+
+.aiops-chart-axis line {
+  stroke: #9fb0ab;
+  stroke-width: 1;
+}
+
+.aiops-chart-line {
+  fill: none;
+  stroke: var(--color-brand-500);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.aiops-chart-marker {
+  stroke: var(--color-warning-600);
+  stroke-width: 2;
+  stroke-dasharray: 4 3;
+}
+
+.aiops-chart-tables {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 16px;
+  font-size: 12px;
+}
+
+.aiops-chart-tables caption {
+  font-weight: 700;
+  text-align: left;
+}
+
+.aiops-chart-tables td,
+.aiops-chart-tables th {
+  padding: 2px 8px 2px 0;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+
+.aiops-raw {
+  max-height: 320px;
+  overflow: auto;
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  background: #f3f6f4;
+  font-size: 12px;
+}
+
+.aiops-card details summary {
+  cursor: pointer;
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.aiops-comment {
+  min-height: 80px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  font: inherit;
+  resize: vertical;
+}
+
+.aiops-modal-error {
+  margin-bottom: 12px;
+}
+
+.aiops-runbook {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding-left: 20px;
+  line-height: 1.55;
+}
+
+@media (max-width: 900px) {
+  .aiops-metrics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .aiops-metrics > div {
+    border-bottom: 1px solid var(--color-line);
+  }
+  .aiops-metrics > div + div {
+    border-left: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .aiops-page {
+    gap: 16px;
+    padding: 24px 16px 56px;
+  }
+  .aiops-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .aiops-metrics > div {
+    padding: 14px 16px;
+  }
+  .aiops-metrics strong {
+    font-size: 22px;
+  }
+  .aiops-alert {
+    flex-wrap: wrap;
+  }
+  .aiops-alert > div:nth-child(2) {
+    flex-basis: calc(100% - 42px);
+  }
+  .aiops-card {
+    padding: 16px;
+  }
+  .aiops-table thead {
+    display: none;
+  }
+  .aiops-table tbody {
+    display: grid;
+    gap: 10px;
+  }
+  .aiops-table tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    padding: 12px;
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-sm);
+  }
+  .aiops-table td,
+  .aiops-table tr:last-child td {
+    display: grid;
+    gap: 4px;
+    padding: 0;
+    border: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .aiops-table td::before {
+    content: attr(data-label);
+    font-family: var(--font-sans);
+    color: var(--color-muted);
+    font-size: 11px;
+    font-weight: 700;
+  }
+  .aiops-facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .aiops-facts dd + dt {
+    margin-top: 8px;
+  }
+  .aiops-countdown {
+    margin-left: 0;
+  }
+}

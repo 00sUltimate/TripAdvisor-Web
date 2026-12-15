@@ -1,0 +1,289 @@
+import { useQuery } from '@tanstack/react-query'
+import { useEffect, useRef, useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import {
+  DECISION_NOT_FOUND,
+  GUARDRAIL_LABELS,
+  REFRESH_MS,
+  RESULT_TEXT,
+  STEP_LABELS,
+  decidedAt,
+  decisionActions,
+  expiresAt,
+  formatAction,
+  formatRemaining,
+  nextDecision,
+  observeProgress,
+  parseDecisionId,
+  type ActionSpec,
+} from '../features/aiops/aiopsModel'
+import { ConfirmActionModal } from '../features/aiops/ConfirmActionModal'
+import { MetricCharts } from '../features/aiops/MetricCharts'
+import { RunbookModal } from '../features/aiops/RunbookModal'
+import { useForbidden } from '../features/aiops/useForbidden'
+import { useNow } from '../features/aiops/useNow'
+import { fetchDecision, fetchDecisionMetrics, fetchDecisions, fetchEvents, postDecisionCommand, type Decision, type DecisionStatus } from '../lib/api/aiops'
+import { ApiError, describeApiError } from '../lib/api/client'
+import { localTime } from '../lib/localDate'
+import { Button } from '../ui/controls'
+import { ErrorBanner, Skeleton } from '../ui/feedback'
+import { StatusBadge } from '../ui/status'
+import { useToast } from '../ui/useToast'
+
+const ACTIVE: DecisionStatus[] = ['PENDING_APPROVAL', 'APPROVED', 'RUNNING', 'MANUAL_ACTION_REQUIRED']
+const json = (v: unknown) => JSON.stringify(v, null, 2)
+
+// S07 결정 상세 — 왜 그렇게 판단했는지 (트리거 · AI 진단 · 가드레일 · 타임라인 · 지표) 와 지금 할 수 있는 조치.
+export default function OpsDecisionPage() {
+  const { decisionId } = useParams()
+  return <DecisionPage key={decisionId} decisionId={parseDecisionId(decisionId)} />
+}
+
+function DecisionPage({ decisionId }: { decisionId: string | null }) {
+  const navigate = useNavigate()
+  const toast = useToast()
+  const decision = useQuery({
+    queryKey: ['aiops', 'decision', decisionId],
+    queryFn: ({ signal }) => fetchDecision(decisionId!, signal),
+    enabled: decisionId !== null,
+    // 대기 · 진행 중인 결정은 Agent 가 상태를 바꾼다 — 대시보드와 같은 주기로 새로 받는다.
+    refetchInterval: (q) => (q.state.data && ACTIVE.includes(q.state.data.status) ? REFRESH_MS : false),
+  })
+  useForbidden(decision.error)
+  const notFound = decision.error instanceof ApiError && decision.error.code === 'ERR_DECISION_NOT_FOUND'
+  const gone = decisionId === null || notFound
+
+  // 형식이 틀린 id 는 요청 없이, 없는 결정은 안내 후 대시보드 (S06) 로. 같은 문구 토스트는 ToastProvider 가 한 번만 띄운다.
+  useEffect(() => {
+    if (!gone) return
+    if (notFound) toast({ tone: 'error', message: DECISION_NOT_FOUND })
+    void navigate('/ops', { replace: true })
+  }, [gone, notFound, navigate, toast])
+  if (gone) return null
+
+  const data = decision.data
+  return (
+    <div className="aiops-page">
+      <p>
+        <Link to="/ops" className="aiops-back">
+          ← 대시보드
+        </Link>
+      </p>
+      {decision.isError && !data ? (
+        <ErrorBanner title="결정을 불러오지 못했어요." description={describeApiError(decision.error)} onRetry={() => void decision.refetch()} />
+      ) : !data ? (
+        <div role="status">
+          <span className="sr-only">불러오는 중</span>
+          <Skeleton height="40px" width="50%" />
+          <Skeleton height="240px" />
+        </div>
+      ) : (
+        <DecisionView decisionId={decisionId} decision={data} onExpire={decision.refetch} />
+      )}
+    </div>
+  )
+}
+
+function DecisionView({ decisionId, decision, onExpire }: { decisionId: string; decision: Decision; onExpire: () => unknown }) {
+  const [confirming, setConfirming] = useState<ActionSpec | null>(null)
+  const [runbook, setRunbook] = useState(false)
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  const { status } = decision
+  const actions = decisionActions(decision)
+  const until = expiresAt(decision)
+  const running = status === 'APPROVED' || status === 'RUNNING'
+  const now = useNow(until !== null || running)
+  const remaining = until === null ? null : until - now
+
+  // 만료 시각이 지나면 한 번 새로 받는다 (Agent 가 EXPIRED 로 바꿨을 것이다).
+  const expired = remaining !== null && remaining <= 0
+  useEffect(() => {
+    if (expired) onExpire()
+  }, [expired, onExpire])
+
+  // 조치 뒤 상태가 바뀌어 누른 버튼이 사라지면 포커스가 body 로 떨어진다 — 결정 제목으로 옮긴다.
+  const lastStatus = useRef(status)
+  useEffect(() => {
+    if (lastStatus.current === status) return
+    lastStatus.current = status
+    if (document.activeElement === document.body) headingRef.current?.focus()
+  }, [status])
+
+  return (
+    <>
+      <header className="aiops-decision-head">
+        <h1 ref={headingRef} tabIndex={-1}>{`결정 #${decisionId}`}</h1>
+        <StatusBadge status={status} />
+        {remaining !== null && (
+          // 매초 바뀌는 값이라 낭독하지 않는다 (role=timer 는 aria-live=off). 만료 시각은 고정 문구로 함께 둔다.
+          <p className="aiops-countdown">
+            만료까지 <span role="timer">{formatRemaining(remaining)}</span>
+            <span className="sr-only">{` (${localTime(new Date(until!))} 만료)`}</span>
+          </p>
+        )}
+      </header>
+      <p className="aiops-meta">
+        {decision.kind === 'ROLLBACK' && decision.rollbackOf ? (
+          <>
+            롤백 결정 · 원 결정 <Link to={`/ops/decisions/${decision.rollbackOf}`}>{decision.rollbackOf}</Link> ·{' '}
+          </>
+        ) : (
+          `${decision.decidedBy === 'AI' ? 'AI 판단' : '기본 정책 판단'} · `
+        )}
+        {`결정 시점 모드 ${decision.mode} · 정책 v${decision.policyVersion}`}
+      </p>
+
+      {(actions.length > 0 || status === 'MANUAL_ACTION_REQUIRED') && (
+        <div className="aiops-actions">
+          {status === 'MANUAL_ACTION_REQUIRED' && (
+            <Button variant="secondary" onClick={() => setRunbook(true)}>
+              런북 열기
+            </Button>
+          )}
+          {actions.map((spec) => (
+            <Button key={spec.command} variant={spec.variant} onClick={() => setConfirming(spec)}>
+              {spec.label}
+            </Button>
+          ))}
+        </div>
+      )}
+      {running && (
+        <div className="aiops-progress">
+          <span id="aiops-progress-label">{`관찰 구간 (2분 안정화 + 5분) ${observeProgress(decision, now)}%`}</span>
+          <progress aria-labelledby="aiops-progress-label" max={100} value={observeProgress(decision, now)} />
+        </div>
+      )}
+      {RESULT_TEXT[status] && (
+        <div className="aiops-result">
+          <p>{RESULT_TEXT[status]}</p>
+          {status === 'ESCALATED' && <NextDecisionLink decisionId={decisionId} />}
+        </div>
+      )}
+
+      <Reasoning decision={decision} />
+      <section className="aiops-card" aria-labelledby="aiops-timeline-title">
+        <h2 id="aiops-timeline-title">실행 · 검증 타임라인</h2>
+        <ol className="aiops-timeline">
+          {decision.timeline.map((s, i) => (
+            <li key={`${s.step}-${i}`}>
+              <time dateTime={s.at}>{localTime(s.at)}</time>
+              <span>
+                {STEP_LABELS[s.step] ?? s.step}
+                {s.step === 'AI_DECIDED' && decision.aiLatencyMs !== null ? ` (${(decision.aiLatencyMs / 1000).toFixed(1)}초)` : ''}
+              </span>
+            </li>
+          ))}
+        </ol>
+      </section>
+      <Metrics decisionId={decisionId} markerMs={decidedAt(decision)} />
+      <section className="aiops-card" aria-labelledby="aiops-raw-title">
+        <h2 id="aiops-raw-title">AI 입력 · 출력 원문</h2>
+        <details>
+          <summary>AI 입력 원문 보기</summary>
+          <pre className="aiops-raw">{json(decision.aiInput)}</pre>
+        </details>
+        <details>
+          <summary>AI 출력 원문 보기</summary>
+          <pre className="aiops-raw">{json(decision.aiOutput)}</pre>
+        </details>
+      </section>
+
+      {confirming && (
+        <ConfirmActionModal
+          title={confirming.title}
+          description={confirming.description}
+          confirmLabel={confirming.label}
+          variant={confirming.variant}
+          withComment
+          successMessage={confirming.done}
+          run={(comment) => postDecisionCommand(decisionId, confirming.command, comment)}
+          onClose={() => setConfirming(null)}
+        />
+      )}
+      {runbook && <RunbookModal onClose={() => setRunbook(false)} />}
+    </>
+  )
+}
+
+function Reasoning({ decision }: { decision: Decision }) {
+  const out = decision.aiOutput
+  const event = useQuery({
+    queryKey: ['aiops', 'events', 'all'],
+    queryFn: ({ signal }) => fetchEvents(null, signal),
+    enabled: decision.eventId !== null,
+  })
+  // shortcut: 이벤트 단건 API 가 없어 최근 이벤트 목록에서 찾는다, 오래된 결정은 트리거가 안 보일 수 있다 — 단건 API 가 생기면 바꾼다.
+  const trigger = event.data?.items.find((e) => e.eventId === decision.eventId)
+  const change = (rec: Record<string, number> | null) => (rec ? Object.entries(rec).map(([k, v]) => `${k} ${v}`).join(', ') : '—')
+  const { passed, violations } = decision.guardrail
+
+  return (
+    <section className="aiops-card" aria-labelledby="aiops-reason-title">
+      <h2 id="aiops-reason-title">판단 근거</h2>
+      <dl className="aiops-facts">
+        <dt>트리거</dt>
+        <dd>
+          {decision.eventId === null
+            ? '이벤트 없이 만든 결정이에요.'
+            : trigger
+              ? `${trigger.target}: ${trigger.rules.map((r) => `${r.name} ${r.value} (임계 ${r.threshold}, ${r.severity})`).join(' / ')}`
+              : event.isError
+                ? `트리거 이벤트를 불러오지 못했어요. (${decision.eventId})`
+                : event.isPending
+                  ? '불러오는 중'
+                  : `최근 이벤트에서 ${decision.eventId} 를 찾지 못했어요.`}
+        </dd>
+        <dt>AI 진단</dt>
+        <dd>{out ? `${out.diagnosis} (신뢰도 ${out.confidence.toFixed(2)})` : `AI 응답 없음${decision.aiError ? ` (${decision.aiError})` : ''}`}</dd>
+        <dt>AI 조치</dt>
+        <dd>{out ? `${formatAction(out.action, out.params)} — ${out.reason}` : '—'}</dd>
+        <dt>변경</dt>
+        <dd>{`${change(decision.before)} → ${change(decision.after)}`}</dd>
+        <dt>가드레일</dt>
+        <dd>
+          {passed ? (
+            '✔ 통과'
+          ) : (
+            <ul className="aiops-violations">
+              {violations.map((v) => (
+                <li key={v}>{`⚠ ${GUARDRAIL_LABELS[v] ?? v}`}</li>
+              ))}
+            </ul>
+          )}
+        </dd>
+      </dl>
+    </section>
+  )
+}
+
+function Metrics({ decisionId, markerMs }: { decisionId: string; markerMs: number | null }) {
+  const metrics = useQuery({ queryKey: ['aiops', 'metrics', decisionId], queryFn: ({ signal }) => fetchDecisionMetrics(decisionId, signal) })
+  return (
+    <section className="aiops-card" aria-labelledby="aiops-metrics-title">
+      <h2 id="aiops-metrics-title">결정 구간 지표</h2>
+      {metrics.isError && !metrics.data ? (
+        <ErrorBanner title="지표를 불러오지 못했어요." description={describeApiError(metrics.error)} onRetry={() => void metrics.refetch()} />
+      ) : !metrics.data ? (
+        <div role="status">
+          <span className="sr-only">불러오는 중</span>
+          <Skeleton height="150px" />
+        </div>
+      ) : (
+        <MetricCharts series={metrics.data.series} markerSec={markerMs === null ? null : markerMs / 1000} />
+      )}
+    </section>
+  )
+}
+
+// 재진단 결정 링크 (명세 S07 완료 상태). 목록의 다음 결정으로 추정한다 (aiopsModel.nextDecision).
+function NextDecisionLink({ decisionId }: { decisionId: string }) {
+  const list = useQuery({ queryKey: ['aiops', 'decisions'], queryFn: ({ signal }) => fetchDecisions(signal) })
+  const next = list.data && nextDecision(list.data.items, decisionId)
+  if (!next) return null
+  return (
+    <p>
+      {'재진단 결정: '}
+      <Link to={`/ops/decisions/${next.decisionId}`}>{`${next.decisionId} (${formatAction(next.action, next.params)})`}</Link>
+    </p>
+  )
+}

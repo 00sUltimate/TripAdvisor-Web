@@ -1,6 +1,11 @@
+import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/authContext'
+import { ConfirmActionModal } from '../features/aiops/ConfirmActionModal'
+import { statusQuery } from '../features/aiops/queries'
+import { useForbidden } from '../features/aiops/useForbidden'
+import { putMode } from '../lib/api/aiops'
 import type { ExecutionMode } from '../lib/api/endpoints'
 import { OpsLayout } from '../layouts/OpsLayout'
 import { TravelLayout } from '../layouts/TravelLayout'
@@ -48,12 +53,33 @@ export function TravelShell() {
 
 export function OpsShell() {
   const { member } = useAuth()
-  // shortcut: 실행 모드는 화면 로컬 state 라 새로고침하면 DRY_RUN 으로 돌아간다,
-  // #8 에서 GET /api/v1/aiops/status · PUT /api/v1/aiops/mode 로 바꾼다.
-  const [mode, setMode] = useState<ExecutionMode>('DRY_RUN')
+  // 실행 모드는 상태 API 가 원본이고, 바꾸는 길은 PUT /api/v1/aiops/mode 하나다 (명세 1-9). 확인 모달을 거친다.
+  const status = useQuery(statusQuery)
+  useForbidden(status.error)
+  const [next, setNext] = useState<ExecutionMode | null>(null)
+  const mode = status.data?.mode ?? null
   return (
-    <OpsLayout member={member} mode={mode} onModeChange={setMode}>
+    <OpsLayout member={member} mode={mode} onModeChange={(value) => mode !== null && value !== mode && setNext(value)}>
       <Outlet />
+      {next && (
+        <ConfirmActionModal
+          title="실행 모드를 바꿀까요?"
+          description={`${mode} → ${next}. ${MODE_HINT[next]}`}
+          confirmLabel="모드 전환"
+          variant="primary"
+          withComment={false}
+          successMessage={`실행 모드를 ${next} 로 바꿨어요.`}
+          run={() => putMode(next)}
+          onClose={() => setNext(null)}
+        />
+      )}
     </OpsLayout>
   )
+}
+
+const MODE_HINT: Record<ExecutionMode, string> = {
+  OFF: 'Agent 가 판단하지 않아요.',
+  DRY_RUN: '판단과 기록만 하고 실행하지 않아요.',
+  SUPERVISED: '모든 실행에 운영자 승인이 필요해요.',
+  AUTO: '가드레일을 통과하면 자동으로 실행해요.',
 }

@@ -115,11 +115,18 @@ test('USER 가 /ops 에 가면 / 로 가며 권한 토스트가 1회 뜨고 stat
   expect(screen.getAllByText('권한이 없는 화면이에요.')).toHaveLength(1)
 })
 
-test('ADMIN 은 콘솔 셸에서 /ops 를 보고 실행 모드 기본값은 DRY_RUN 이다', async () => {
+test('ADMIN 은 콘솔 셸에서 /ops 대시보드를 보고, 실행 모드는 상태 API 값을 받기 전까지 추측하지 않는다', async () => {
   signedInAs('ADMIN')
+  const fetchMock = vi.mocked(fetch)
+  const fallback = fetchMock.getMockImplementation()!
+  fetchMock.mockImplementation(async (url, init) =>
+    url === '/api/v1/aiops/status'
+      ? json(200, { mode: 'AUTO', wasTasks: { running: 2, desired: 2, min: 2, max: 6 }, p95Ms: 300, error5xxRate: 0, pgConnUsage: 0.4, lockdownLevel: 0, stale: [], activeDecisionId: null })
+      : fallback(url, init))
   renderAt('/ops')
-  expect(await screen.findByRole('heading', { name: '운영' })).toBeInTheDocument()
-  expect(screen.getByRole('combobox', { name: '실행 모드' })).toHaveValue('DRY_RUN')
+  expect(await screen.findByRole('heading', { name: 'Agent 운영 현황' })).toBeInTheDocument()
+  expect(screen.getByRole('combobox', { name: '실행 모드' })).toHaveValue('')
+  await vi.waitFor(() => expect(screen.getByRole('combobox', { name: '실행 모드' })).toHaveValue('AUTO'))
 })
 
 function SaveButton() {
