@@ -1,0 +1,36 @@
+import type { ReactNode } from 'react'
+import type { RouteObject } from 'react-router-dom'
+import { RequireAdmin, RequireAuth } from '../auth/guards'
+import HomePage from '../pages/HomePage'
+import { OpsShell, TravelShell } from './shells'
+
+const placeholder = (title: string) => <h1 className="p-6 text-2xl font-bold text-ink">{title}</h1>
+
+// /login · /plans · /ops 의 본문은 자리만 잡아 둔다 — 실제 화면이 들어오면 교체한다 (/login 은 #4).
+// designPreview 가 null 이면 (운영 빌드) /_design 을 등록하지 않아 404 가 된다.
+export function appRoutes(designPreview: ReactNode | null): RouteObject[] {
+  return [
+    {
+      element: <TravelShell />,
+      children: [
+        { path: '/', element: <HomePage /> },
+        { path: '/login', element: placeholder('로그인') },
+        { element: <RequireAuth />, children: [{ path: '/plans', element: placeholder('내 일정') }] },
+        { path: '*', element: <p className="p-6 text-muted">페이지를 찾을 수 없습니다.</p> },
+      ],
+    },
+    {
+      element: <RequireAdmin />,
+      children: [
+        {
+          element: <OpsShell />,
+          children: [
+            { path: '/ops', element: placeholder('운영') },
+            { path: '/ops/policies', element: placeholder('정책 설정') },
+          ],
+        },
+      ],
+    },
+    ...(designPreview ? [{ path: '/_design', element: designPreview }] : []),
+  ]
+}

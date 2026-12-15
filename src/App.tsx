@@ -1,11 +1,17 @@
-import { Route, Routes } from 'react-router-dom'
-import HomePage from './pages/HomePage'
+import { lazy, Suspense } from 'react'
+import { useRoutes } from 'react-router-dom'
+import { appRoutes } from './app/routes'
+
+// 미리보기 모듈(JS · CSS)이 운영 번들에 들어가지 않도록 DEV 분기 안에서만 동적 import 한다.
+const DesignPreviewPage = import.meta.env.DEV ? lazy(() => import('./pages/DesignPreviewPage')) : null
+const routes = appRoutes(
+  DesignPreviewPage && (
+    <Suspense fallback={null}>
+      <DesignPreviewPage />
+    </Suspense>
+  ),
+)
 
 export default function App() {
-  return (
-    <Routes>
-      <Route path="/" element={<HomePage />} />
-      <Route path="*" element={<p className="p-6">페이지를 찾을 수 없습니다.</p>} />
-    </Routes>
-  )
+  return useRoutes(routes)
 }
