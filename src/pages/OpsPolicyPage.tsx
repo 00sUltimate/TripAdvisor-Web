@@ -9,6 +9,8 @@ import {
   policyBody,
   policyChanges,
   policyFields,
+  policyWarnings,
+  rejectedMarks,
   targetKey,
   validatePolicy,
   type Draft,
@@ -26,8 +28,7 @@ import { Icon } from '../ui/Icon'
 
 const POLICY_INVALID = '정책 규칙 (범위 · 형식 · 후보 감지 규칙 값) 에 맞지 않아 저장하지 못했어요. 표시한 항목을 확인해 주세요.'
 const TARGET_NOT_ALLOWED = '허용 목록 밖 대상이 있어 저장하지 못했어요. 표시한 대상을 확인해 주세요.'
-const SERVER_REJECTED_FIELD = '서버가 거부한 저장에서 바꾼 값이에요. 범위 · 형식 · 후보 감지 규칙 값을 확인해 주세요.'
-const SERVER_REJECTED_TARGET = '서버가 허용 목록 밖 대상이라고 거부했어요.'
+const RELOAD_FAILED = '저장됨 · 최신 정책을 불러오지 못했어요.'
 
 const currentPolicyQuery = {
   queryKey: ['aiops', 'policies', 'current'],
@@ -65,12 +66,16 @@ export default function OpsPolicyPage() {
       {base ? (
         <>
           {since !== null && current.isError && (
-            <p className="aiops-warning" role="alert">
+            <div className="aiops-warning policy-reload" role="alert">
               <Icon name="warning" />
-              {`새 활성 정책을 받지 못했어요. 이전 값을 보이고 있어요. (${describeApiError(current.error)})`}
-            </p>
+              <span>{RELOAD_FAILED}</span>
+              <Button variant="secondary" onClick={() => void current.refetch()}>
+                다시 불러오기
+              </Button>
+            </div>
           )}
-          <PolicyEditor key={base.generation} policy={base.policy} reload={() => setSince(Date.now())} />
+          {/* 저장 · 활성화 뒤 새 활성 버전을 받기 전에는 옛 편집으로 다시 저장 · 활성화하지 못하게 막는다. */}
+          <PolicyEditor key={base.generation} policy={base.policy} locked={since !== null} restarted={base.generation > 1} reload={() => setSince(Date.now())} />
         </>
       ) : current.isError ? (
         <ErrorBanner title="정책을 불러오지 못했어요." description={describeApiError(current.error)} onRetry={() => void current.refetch()} />
@@ -85,7 +90,7 @@ export default function OpsPolicyPage() {
   )
 }
 
-function PolicyEditor({ policy, reload }: { policy: Policy; reload: () => void }) {
+function PolicyEditor({ policy, locked, restarted, reload }: { policy: Policy; locked: boolean; restarted: boolean; reload: () => void }) {
   const queryClient = useQueryClient()
   const forbid = useForbidden()
   const status = useQuery(statusQuery)
@@ -111,9 +116,15 @@ function PolicyEditor({ policy, reload }: { policy: Policy; reload: () => void }
     inputs.current.get(focusAfter.current)?.focus()
     focusAfter.current = null
   })
+  // 저장 · 활성화 뒤 다시 시작하면 모달이 포커스를 돌려줄 버튼이 사라진다 — body 로 떨어졌으면 새 활성 버전 제목으로 옮긴다.
+  const titleRef = useRef<HTMLHeadingElement>(null)
+  useEffect(() => {
+    if (restarted && document.activeElement === document.body) titleRef.current?.focus()
+  }, [restarted])
 
   const fields = policyFields(policy)
   const errors: FieldErrors = { ...rejected, ...validatePolicy(policy, draft) }
+  const warnings = policyWarnings(policy, draft)
   const changes = policyChanges(policy, draft)
   const dirty = changes.length > 0
   // 화면 순서대로 첫 위반 항목 (대상 머리 → 그 대상의 값).
@@ -121,20 +132,23 @@ function PolicyEditor({ policy, reload }: { policy: Policy; reload: () => void }
     const order = [fields[0].key, ...Object.keys(policy.targets).flatMap((t) => [targetKey(t), ...fields.filter((f) => f.path[1] === t).map((f) => f.key)])]
     return order.find((k) => errs[k])
   }
-  const focusFirst = (errs: FieldErrors) => {
+  // 서버 400 은 폼 경고 (role=alert) 가 읽으므로 다시 낭독하지 않는다.
+  const focusFirst = (errs: FieldErrors, announce = true) => {
     const key = firstInvalid(errs)
     if (!key) return
     focusAfter.current = key
-    setAnnouncement(errs[key])
+    if (announce) setAnnouncement(errs[key])
   }
 
-  const change = (key: string, value: string) => {
-    setDraft({ ...draft, [key]: value })
-    if (rejected[key]) setRejected(Object.fromEntries(Object.entries(rejected).filter(([k]) => k !== key)))
+  // 고친 항목과 그 대상의 서버 강조를 지운다.
+  const change = (f: PolicyField, value: string) => {
+    setDraft({ ...draft, [f.key]: value })
+    const cleared = [f.key, f.path[0] === 'targets' ? targetKey(f.path[1]) : null]
+    if (cleared.some((k) => k && rejected[k])) setRejected(Object.fromEntries(Object.entries(rejected).filter(([k]) => !cleared.includes(k))))
   }
 
   const startSave = async () => {
-    if (!dirty || checkingRef.current) return
+    if (locked || !dirty || checkingRef.current) return
     setFormError(null)
     const invalid = validatePolicy(policy, draft)
     if (Object.keys(invalid).length > 0) return focusFirst(invalid)
@@ -156,17 +170,10 @@ function PolicyEditor({ policy, reload }: { policy: Policy; reload: () => void }
   // 서버는 어느 항목이 틀렸는지 알려 주지 않는다 (명세 4-8 응답에 위치가 없다). 직전 정책은 통과한 값이니 이번에 바꾼 항목 · 대상을 강조한다.
   const onRejected = (code: string) => {
     setComparing(null)
-    const marks: FieldErrors = {}
-    if (code === 'ERR_TARGET_NOT_ALLOWED') {
-      const changed = new Set(changes.filter((c) => c.path[0] === 'targets').map((c) => c.path[1]))
-      const targets = changed.size > 0 ? [...changed] : Object.keys(policy.targets)
-      for (const t of targets) marks[targetKey(t)] = SERVER_REJECTED_TARGET
-    } else {
-      for (const c of changes) marks[c.key] = SERVER_REJECTED_FIELD
-    }
+    const marks = rejectedMarks(policy, changes, code)
     setRejected(marks)
     setFormError(code === 'ERR_TARGET_NOT_ALLOWED' ? TARGET_NOT_ALLOWED : POLICY_INVALID)
-    focusFirst(marks)
+    focusFirst(marks, false)
   }
 
   const fieldInput = (f: PolicyField) => {
@@ -178,24 +185,28 @@ function PolicyEditor({ policy, reload }: { policy: Policy; reload: () => void }
         label={fieldLabel(f.path)}
         value={value}
         inputMode="decimal"
+        readOnly={locked}
         error={errors[f.key]}
-        hint={fieldHint(f.path, value)}
-        onChange={(e) => change(f.key, e.target.value)}
+        hint={[warnings[f.key] && `⚠ ${warnings[f.key]}`, fieldHint(f.path, value)].filter(Boolean).join(' · ') || undefined}
+        onChange={(e) => change(f, e.target.value)}
       />
     )
   }
 
   return (
     <>
+      <h2 ref={titleRef} tabIndex={-1} className="policy-title">{`활성 정책 v${policy._id}`}</h2>
       <p className="aiops-meta">
-        {`활성 정책 v${policy._id} · 작성자 ${author(policy.createdBy)} · ${at(policy.createdAt)} · 실행 모드 ${status.data?.mode ?? '확인 중'} (실행 모드는 이 화면이 아니라 상단 헤더에서 바꿔요)`}
+        {`작성자 ${author(policy.createdBy)} · ${at(policy.createdAt)} · 실행 모드 ${status.data?.mode ?? '확인 중'} (실행 모드는 이 화면이 아니라 상단 헤더에서 바꿔요)`}
       </p>
       <div className="policy-bar">
         <p role="status">{dirty ? `편집 중 · 바꾼 항목 ${changes.length}개` : '바꾼 항목이 없어요.'}</p>
         {dirty && (
           <Button
             variant="secondary"
+            aria-disabled={locked}
             onClick={() => {
+              if (locked) return
               setDraft({})
               setRejected({})
               setFormError(null)
@@ -205,7 +216,7 @@ function PolicyEditor({ policy, reload }: { policy: Policy; reload: () => void }
           </Button>
         )}
         {/* disabled 로 하면 누른 직후 포커스가 사라진다 — aria-disabled 로 막고 startSave 에서 무시한다. */}
-        <Button aria-disabled={!dirty || checking} aria-busy={checking} onClick={() => void startSave()}>
+        <Button aria-disabled={locked || !dirty || checking} aria-busy={checking} onClick={() => void startSave()}>
           저장
         </Button>
       </div>
@@ -219,10 +230,10 @@ function PolicyEditor({ policy, reload }: { policy: Policy; reload: () => void }
         <h2 id="policy-common-title">AI 호출</h2>
         <div className="policy-fields">{fieldInput(fields[0])}</div>
       </section>
-      {Object.entries(policy.targets).map(([target, values]) => {
+      {Object.entries(policy.targets).map(([target, values], i) => {
         const own = fields.filter((f) => f.path[1] === target && f.path.length === 3)
         const targetError = errors[targetKey(target)]
-        const headingId = `policy-target-${target.replace(/[^\w-]/g, '-')}`
+        const headingId = `policy-target-${i}`
         return (
           <section key={target} className={`aiops-card policy-target${targetError ? ' is-invalid' : ''}`} aria-labelledby={headingId}>
             <h2 id={headingId} ref={register(targetKey(target))} tabIndex={-1} className="aiops-mono">
@@ -243,13 +254,14 @@ function PolicyEditor({ policy, reload }: { policy: Policy; reload: () => void }
         )
       })}
 
-      <VersionList onActivate={setActivating} />
+      <VersionList locked={locked} onActivate={setActivating} />
 
       {comparing && (
         <PolicyCompareModal
           baseVersion={policy._id}
           latestVersion={comparing.latestVersion}
           changes={changes}
+          warnings={Object.keys(warnings).map((key) => ({ path: fields.find((f) => f.key === key)!.path, message: warnings[key] }))}
           body={policyBody(policy, draft)}
           onRejected={onRejected}
           onSaved={reload}
@@ -275,7 +287,7 @@ function PolicyEditor({ policy, reload }: { policy: Policy; reload: () => void }
   )
 }
 
-function VersionList({ onActivate }: { onActivate: (v: PolicyVersion) => void }) {
+function VersionList({ locked, onActivate }: { locked: boolean; onActivate: (v: PolicyVersion) => void }) {
   const versions = useQuery(versionsQuery)
   useForbidden(versions.error)
   return (
@@ -311,7 +323,7 @@ function VersionList({ onActivate }: { onActivate: (v: PolicyVersion) => void })
                     {v.active ? (
                       <strong>활성</strong>
                     ) : (
-                      <Button variant="secondary" aria-label={`v${v.version} 활성화`} onClick={() => onActivate(v)}>
+                      <Button variant="secondary" aria-label={`v${v.version} 활성화`} aria-disabled={locked} onClick={() => !locked && onActivate(v)}>
                         활성화
                       </Button>
                     )}

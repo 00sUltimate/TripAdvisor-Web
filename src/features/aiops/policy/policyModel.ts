@@ -7,8 +7,8 @@ export const ALLOWED_TARGETS: readonly string[] = ['ecs:was-api', 'db:lockdown']
 // 위반 항목을 편집 화면에서 강조해야 하는 400 (명세 4-8).
 export const POLICY_REJECTIONS: readonly string[] = ['ERR_POLICY_INVALID', 'ERR_TARGET_NOT_ALLOWED']
 
-// 후보 감지 규칙 값 (명세 1-8 의 고정 Prometheus 규칙). 정책 임계값이 이보다 낮으면 후보 알림이 먼저 오지 않아 판정을 놓친다.
-// shortcut: 명세가 값을 [가정] 으로만 두어 화면이 같은 값을 들고 있다, Alertmanager 규칙 (WBS 5.2) 이 확정되면 그 값으로 맞춘다.
+// 후보 감지 규칙 값 (명세 1-8 의 고정 Prometheus 규칙). 확대 방향 임계값이 이보다 낮으면 후보 알림이 먼저 오지 않아 판정을 놓칠 수 있다.
+// shortcut: 명세가 값을 [가정] 으로만 두어 근거 없는 값이다 — 저장을 막지 않고 경고만 한다. Alertmanager 규칙 (WBS 5.2) 이 확정되면 그 값으로 맞춘다.
 export const CANDIDATE_THRESHOLDS: Record<string, number> = {
   cpu_high: 0.5,
   was_cpu_high: 0.5,
@@ -89,6 +89,12 @@ const THRESHOLD_UNITS: Record<string, string> = { was_p95_high: '초', pg_lock_w
 const INTEGER_KEYS = new Set(['aiCallsPerHourLimit', 'minCount', 'maxCount', 'maxStep', 'minPoolSize', 'maxPoolSize'])
 // 가드레일 범위 (명세 1-9): desiredCount 2~6 · 한 번에 ±2 이내, PgBouncer default_pool_size 10~40.
 const RANGES: Record<string, [number, number]> = { minCount: [2, 6], maxCount: [2, 6], maxStep: [1, 2], minPoolSize: [10, 40], maxPoolSize: [10, 40] }
+// shortcut: 명세에 상한이 없는 값 (가중치 · 지속 · AI 호출 상한 · 쿨다운 · TTL) 은 오타를 막을 만큼만 넉넉히 잡았다, Agent 가 상한을 정하면 그 값으로 맞춘다.
+const MAX: Record<string, number> = { weight: 10, forSec: 3600, aiCallsPerHourLimit: 1000 }
+const MAX_SEC = 86_400
+// 십진수만 받는다 — Number() 는 0x1F · 1e3 · .5e1 도 숫자로 읽는다.
+const DECIMAL = /^-?\d+(\.\d+)?$/
+const MAX_DIGITS = 15
 const MIN_MAX: [string, string][] = [
   ['minCount', 'maxCount'],
   ['minPoolSize', 'maxPoolSize'],
@@ -123,18 +129,27 @@ export function fieldHint(path: string[], raw: string): string | undefined {
 
 const inputOf = (draft: Draft, f: PolicyField) => draft[f.key] ?? String(f.base)
 
+// 유효 숫자가 double 로 그대로 담기지 않는 입력은 보낼 값이 입력과 달라진다.
+function parseDecimal(raw: string): number | string {
+  if (!DECIMAL.test(raw)) return '숫자를 입력해 주세요.'
+  const [int, frac = ''] = raw.replace('-', '').split('.')
+  const digits = (int + frac.replace(/0+$/, '')).replace(/^0+/, '')
+  const v = Number(raw)
+  if (!Number.isSafeInteger(Math.trunc(v)) || digits.length > MAX_DIGITS) return '정밀도를 넘는 값이에요. 자릿수를 줄여 주세요.'
+  return v
+}
+
 function checkValue(path: string[], v: number): string | null {
   const k = leaf(path)
-  if ((INTEGER_KEYS.has(k) || k.endsWith('Sec')) && !Number.isInteger(v)) return '정수로 입력해 주세요.'
+  const sec = k.endsWith('Sec')
+  if ((INTEGER_KEYS.has(k) || sec) && !Number.isInteger(v)) return '정수로 입력해 주세요.'
   if (v < 0) return '0 이상이어야 해요.'
   const range = RANGES[k]
   if (range && (v < range[0] || v > range[1])) return `${range[0]}~${range[1]} 사이여야 해요 (가드레일 범위).`
+  const max = MAX[k] ?? (sec ? MAX_SEC : undefined)
+  if (max !== undefined && v > max) return `${max} 이하여야 해요.`
   const rule = ruleOf(path)
-  if (k === 'threshold' && rule) {
-    if (RATIO_RULES.has(rule) && v > 1) return '비율이라 0~1 사이여야 해요.'
-    const floor = CANDIDATE_THRESHOLDS[rule]
-    if (floor !== undefined && v < floor) return `후보 감지 규칙 값 (${formatRuleValue(rule, floor)}) 보다 낮출 수 없어요.`
-  }
+  if (k === 'threshold' && rule && RATIO_RULES.has(rule) && v > 1) return '비율이라 0~1 사이여야 해요.'
   return null
 }
 
@@ -146,11 +161,10 @@ export function validatePolicy(policy: Policy, draft: Draft): FieldErrors {
   }
   const values = new Map<string, number>()
   for (const f of policyFields(policy)) {
-    const raw = inputOf(draft, f).trim()
-    const v = Number(raw)
-    const message = raw === '' || !Number.isFinite(v) ? '숫자를 입력해 주세요.' : checkValue(f.path, v)
+    const v = parseDecimal(inputOf(draft, f).trim())
+    const message = typeof v === 'string' ? v : checkValue(f.path, v)
     if (message) errors[f.key] = message
-    else values.set(f.key, v)
+    else values.set(f.key, v as number)
   }
   for (const target of Object.keys(policy.targets)) {
     for (const [lo, hi] of MIN_MAX) {
@@ -162,11 +176,35 @@ export function validatePolicy(policy: Policy, draft: Draft): FieldErrors {
   return errors
 }
 
+// 저장은 막지 않는 경고 — 확대 방향 임계값이 후보 감지 규칙 값보다 낮을 때. 축소 방향 (DOWN) 규칙은 비교하지 않는다.
+export function policyWarnings(policy: Policy, draft: Draft): FieldErrors {
+  const warnings: FieldErrors = {}
+  for (const f of policyFields(policy)) {
+    const rule = ruleOf(f.path)
+    const floor = rule === null ? undefined : CANDIDATE_THRESHOLDS[rule]
+    if (leaf(f.path) !== 'threshold' || floor === undefined || policy.targets[f.path[1]].rules?.[rule!]?.direction === 'DOWN') continue
+    const v = parseDecimal(inputOf(draft, f).trim())
+    if (typeof v === 'number' && v < floor) warnings[f.key] = `후보 감지 규칙 값(${formatRuleValue(rule!, floor)})보다 낮아요`
+  }
+  return warnings
+}
+
+// 서버 400 의 강조 위치. 응답에 위치가 없어 (명세 4-8) 직전 정책은 통과했다는 전제로 이번에 바꾼 항목을 표시한다.
+// 허용 목록 위반은 클라이언트 허용 목록 밖 대상을, 없으면 (서버 허용 목록이 다르다) 모든 대상을 표시한다.
+export const SERVER_REJECTED_FIELD = '서버가 거부한 저장에서 바꾼 값이에요. 범위 · 형식 · 후보 감지 규칙 값을 확인해 주세요.'
+export const SERVER_REJECTED_TARGET = '서버가 허용 목록 밖 대상이 있다고 거부했어요. 이 대상도 확인해 주세요.'
+export function rejectedMarks(policy: Policy, changes: PolicyChange[], code: string): FieldErrors {
+  if (code !== 'ERR_TARGET_NOT_ALLOWED') return Object.fromEntries(changes.map((c) => [c.key, SERVER_REJECTED_FIELD]))
+  const all = Object.keys(policy.targets)
+  const outside = all.filter((t) => !ALLOWED_TARGETS.includes(t))
+  return Object.fromEntries((outside.length > 0 ? outside : all).map((t) => [targetKey(t), SERVER_REJECTED_TARGET]))
+}
+
 // 바뀐 항목만 (명세 S08 편집 상태의 변경 전후 비교). 0.70 처럼 같은 수를 다르게 쓴 것은 바뀐 것이 아니다. 숫자가 아닌 입력은 바뀐 것이다.
 export function policyChanges(policy: Policy, draft: Draft): PolicyChange[] {
   return policyFields(policy).flatMap((f) => {
     const raw = draft[f.key]
-    if (raw === undefined || (raw.trim() !== '' && Number(raw) === f.base)) return []
+    if (raw === undefined || (typeof parseDecimal(raw.trim()) === 'number' && Number(raw) === f.base)) return []
     return [{ key: f.key, path: f.path, before: f.base, after: raw.trim() }]
   })
 }

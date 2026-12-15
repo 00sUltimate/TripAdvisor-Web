@@ -2181,6 +2181,21 @@ button:disabled {
 }
 
 /* S08 정책 설정 */
+.policy-title {
+  margin: 0;
+  font-size: 19px;
+  letter-spacing: -0.035em;
+}
+
+.policy-reload {
+  flex-wrap: wrap;
+  margin: 0;
+}
+
+.policy-reload span {
+  margin-right: auto;
+}
+
 .policy-bar {
   position: sticky;
   top: 0;

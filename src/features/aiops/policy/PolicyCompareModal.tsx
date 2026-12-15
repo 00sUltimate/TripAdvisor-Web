@@ -15,6 +15,8 @@ interface Props {
   // 저장 직전에 다시 받은 활성 버전. 편집을 시작한 버전과 다르면 경고한다.
   latestVersion: number
   changes: PolicyChange[]
+  // 저장은 막지 않는 경고 (후보 감지 규칙 값보다 낮은 임계값 등).
+  warnings: { path: string[]; message: string }[]
   body: Record<string, unknown>
   onRejected: (code: string) => void
   onSaved: () => void
@@ -22,7 +24,7 @@ interface Props {
 }
 
 // 저장 전 변경 전후 비교 (명세 S08 편집 상태). [새 버전으로 저장] 을 눌러야 PUT 을 보낸다.
-export function PolicyCompareModal({ baseVersion, latestVersion, changes, body, onRejected, onSaved, onClose }: Props) {
+export function PolicyCompareModal({ baseVersion, latestVersion, changes, warnings, body, onRejected, onSaved, onClose }: Props) {
   const queryClient = useQueryClient()
   const toast = useToast()
   const forbid = useForbidden()
@@ -112,13 +114,20 @@ export function PolicyCompareModal({ baseVersion, latestVersion, changes, body, 
                 </td>
                 <td data-label="이전 값">{c.before}</td>
                 <td data-label="새 값">
-                  <strong>{c.after}</strong>
+                  {/* 입력 원문이 아니라 실제로 보낼 값 (예: 0.750 → 0.75). */}
+                  <strong>{Number(c.after)}</strong>
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+      {warnings.map((w) => (
+        <p key={w.path.join('/')} className="aiops-warning">
+          <Icon name="warning" />
+          {`${formatPath(w.path)}: ${w.message}`}
+        </p>
+      ))}
     </Modal>
   )
 }

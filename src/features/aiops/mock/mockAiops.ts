@@ -320,7 +320,7 @@ function policyRoute(method: string, path: string, body: Body, now: number): unk
     if (Object.keys(body.targets).some((t) => !POLICY_TARGETS.includes(t))) return fail(400, 'ERR_TARGET_NOT_ALLOWED', 'target not allowed')
     if (body.aiCallsPerHourLimit === MOCK_INVALID_AI_CALLS) return fail(400, 'ERR_POLICY_INVALID', 'policy out of range')
     const version = Math.max(...state.policies.map((p) => p._id)) + 1
-    state.policies.unshift({ ...(body as Policy), _id: version, createdBy: 1, createdAt: iso(now) })
+    state.policies.unshift({ ...(structuredClone(body) as Policy), _id: version, createdBy: 1, createdAt: iso(now) })
     state.activePolicy = version
     return { version }
   }

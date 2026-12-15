@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Policy } from '../../../lib/api/aiops'
-import { fieldHint, fieldKey, fieldLabel, policyBody, policyChanges, targetKey, validatePolicy } from './policyModel'
+import { SERVER_REJECTED_FIELD, SERVER_REJECTED_TARGET, fieldHint, fieldKey, fieldLabel, policyBody, policyChanges, policyWarnings, rejectedMarks, targetKey, validatePolicy } from './policyModel'
 
 const policy: Policy = {
   _id: 7,
@@ -16,10 +16,10 @@ const policy: Policy = {
 const cpu = fieldKey(['targets', 'ecs:was-api', 'rules', 'cpu_high', 'threshold'])
 const maxCount = fieldKey(['targets', 'ecs:was-api', 'maxCount'])
 
-test('범위 · 형식 · 후보 감지 규칙 값 · 최소 ≤ 최대를 항목 위치로 알려 준다', () => {
+test('범위 · 형식 · 최소 ≤ 최대를 항목 위치로 알려 준다', () => {
   expect(validatePolicy(policy, {})).toEqual({})
   const errors = validatePolicy(policy, {
-    [cpu]: '0.3',
+    [cpu]: '-0.3',
     [maxCount]: '9',
     [fieldKey(['targets', 'ecs:was-api', 'cooldownOutSec'])]: '30.5',
     [fieldKey(['aiCallsPerHourLimit'])]: 'abc',
@@ -27,7 +27,7 @@ test('범위 · 형식 · 후보 감지 규칙 값 · 최소 ≤ 최대를 항�
     [fieldKey(['targets', 'db:lockdown', 'maxPoolSize'])]: '20',
   })
   expect(errors).toEqual({
-    [cpu]: '후보 감지 규칙 값 (50%) 보다 낮출 수 없어요.',
+    [cpu]: '0 이상이어야 해요.',
     [maxCount]: '2~6 사이여야 해요 (가드레일 범위).',
     [fieldKey(['targets', 'ecs:was-api', 'cooldownOutSec'])]: '정수로 입력해 주세요.',
     [fieldKey(['aiCallsPerHourLimit'])]: '숫자를 입력해 주세요.',
@@ -58,4 +58,31 @@ test('숫자 입력은 단위를 라벨에, 비율 임계값은 퍼센트를 힌
   expect(fieldLabel(['aiCallsPerHourLimit'])).toBe('시간당 AI 호출 상한 (회/시간)')
   expect(fieldHint(['targets', 'ecs:was-api', 'rules', 'cpu_high', 'threshold'], '0.75')).toBe('= 75%')
   expect(fieldHint(['targets', 'ecs:was-api', 'rules', 'unknown_rule', 'threshold'], '3')).toBeUndefined()
+})
+
+test('십진수만 받고, 정밀도를 넘거나 명세에 없는 값의 상한을 넘으면 거절한다', () => {
+  const ai = fieldKey(['aiCallsPerHourLimit'])
+  for (const raw of ['0x1F', '1e3', '.5e1', '1.', '', ' ']) expect(validatePolicy(policy, { [ai]: raw })[ai]).toBe('숫자를 입력해 주세요.')
+  expect(validatePolicy(policy, { [ai]: '12345678901234567' })[ai]).toBe('정밀도를 넘는 값이에요. 자릿수를 줄여 주세요.')
+  expect(validatePolicy(policy, { [cpu]: '0.1234567890123456789' })[cpu]).toBe('정밀도를 넘는 값이에요. 자릿수를 줄여 주세요.')
+  expect(validatePolicy(policy, { [cpu]: '0.000000000000001' })).toEqual({})
+  expect(validatePolicy(policy, { [ai]: '1001' })[ai]).toBe('1000 이하여야 해요.')
+  expect(validatePolicy(policy, { [fieldKey(['targets', 'ecs:was-api', 'rules', 'cpu_high', 'weight'])]: '11' })).toHaveProperty([fieldKey(['targets', 'ecs:was-api', 'rules', 'cpu_high', 'weight'])], '10 이하여야 해요.')
+  expect(validatePolicy(policy, { [fieldKey(['targets', 'ecs:was-api', 'cooldownOutSec'])]: '86401' })).toHaveProperty([fieldKey(['targets', 'ecs:was-api', 'cooldownOutSec'])], '86400 이하여야 해요.')
+})
+
+test('후보 감지 규칙 값보다 낮은 확대 방향 임계값은 오류가 아니라 경고다. 축소 방향 (DOWN) 규칙은 비교하지 않는다', () => {
+  expect(validatePolicy(policy, { [cpu]: '0.3' })).toEqual({})
+  expect(policyWarnings(policy, { [cpu]: '0.3' })).toEqual({ [cpu]: '후보 감지 규칙 값(50%)보다 낮아요' })
+  expect(policyWarnings(policy, { [cpu]: '0.5' })).toEqual({})
+  const down: Policy = { ...policy, targets: { 'ecs:was-api': { rules: { cpu_high: { threshold: 0.2, forSec: 900, weight: 1, direction: 'DOWN' } } } } }
+  expect(policyWarnings(down, {})).toEqual({})
+})
+
+test('서버 400 강조: ERR_POLICY_INVALID 는 바꾼 항목, ERR_TARGET_NOT_ALLOWED 는 허용 목록 밖 대상을 먼저, 없으면 모든 대상', () => {
+  const changes = policyChanges(policy, { [cpu]: '0.75' })
+  expect(rejectedMarks(policy, changes, 'ERR_POLICY_INVALID')).toEqual({ [cpu]: SERVER_REJECTED_FIELD })
+  expect(rejectedMarks(policy, changes, 'ERR_TARGET_NOT_ALLOWED')).toEqual({ [targetKey('ecs:was-api')]: SERVER_REJECTED_TARGET, [targetKey('db:lockdown')]: SERVER_REJECTED_TARGET })
+  const withRedis: Policy = { ...policy, targets: { ...policy.targets, 'redis:main': { cooldownSec: 60 } } }
+  expect(rejectedMarks(withRedis, changes, 'ERR_TARGET_NOT_ALLOWED')).toEqual({ [targetKey('redis:main')]: SERVER_REJECTED_TARGET })
 })
