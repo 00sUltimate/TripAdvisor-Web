@@ -140,7 +140,7 @@ test('redirect 가 외부 주소면 / 로 간다', async () => {
   await user.type(screen.getByLabelText('이메일'), 'a@b.c')
   await user.type(screen.getByLabelText('비밀번호'), 'password1')
   await user.click(screen.getByRole('button', { name: '로그인' }))
-  expect(await screen.findByRole('heading', { name: 'Endless Trip' })).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: '다음 여행지를 발견해 보세요' })).toBeInTheDocument()
   expect(screen.getByTestId('where')).toHaveTextContent(/^\/$/)
 })
 
