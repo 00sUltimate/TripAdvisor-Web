@@ -1,5 +1,6 @@
 import { useMutation } from '@tanstack/react-query'
 import { useId, useRef, useState, type FormEvent } from 'react'
+import { useAuth } from '../../auth/authContext'
 import { ApiError, describeApiError } from '../../lib/api/client'
 import type { Review, ReviewInput } from '../../lib/api/endpoints'
 import { Button } from '../../ui/controls'
@@ -9,6 +10,7 @@ const RATINGS = [1, 2, 3, 4, 5]
 export const RATING_HINT = '별점을 1~5점 중에서 골라 주세요.'
 export const CONTENT_HINT = '내용은 1~1000자로 입력해 주세요.'
 export const REVIEW_DUPLICATED = '이미 이 관광지에 리뷰를 작성했어요.'
+export const SESSION_CHANGED = '세션이 바뀌어 저장하지 못했어요. 다시 시도해 주세요.'
 
 const length = (s: string) => [...s].length // WAS 와 같이 code point 기준
 
@@ -42,15 +44,32 @@ export function ReviewForm({
   onCancel?: () => void
 }) {
   const id = useId()
+  const { status } = useAuth()
   const [rating, setRating] = useState(initial?.rating ?? 0)
   const [content, setContent] = useState(initial?.content ?? '')
   const [errors, setErrors] = useState<FieldErrors>({})
   const [formError, setFormError] = useState<string | null>(null)
   const textarea = useRef<HTMLTextAreaElement>(null)
+  // 같은 렌더 안의 연속 제출은 isPending 이 아직 false 라 ref 로 막는다.
+  const submitting = useRef(false)
+  // 401 은 다음 렌더의 status 로 판정한다 — onError 의 클로저는 세션이 지워지기 전 status 를 본다.
+  // 세션이 끝났으면 (anonymous) 호출부가 로그인 유도를 맡고, 로그인 상태면 옛 세션의 401 이라 폼에서 다시 시도를 안내한다.
+  const [got401, setGot401] = useState(false)
+  if (got401 && status !== 'loading') {
+    setGot401(false)
+    if (status === 'authenticated') setFormError(SESSION_CHANGED)
+  }
+  const focusField = (invalid: FieldErrors) => {
+    if (invalid.rating) document.getElementById(`${id}-rating-1`)?.focus()
+    else if (invalid.content) textarea.current?.focus()
+  }
 
   // 실패하면 입력값을 그대로 둔다 (503 읽기 전용에서도 작성 내용 유지 — 명세 S03).
   const mutation = useMutation({
     mutationFn: save,
+    onSettled: () => {
+      submitting.current = false
+    },
     onSuccess: () => {
       if (!initial) {
         setRating(0)
@@ -61,7 +80,9 @@ export function ReviewForm({
     onError: (e) => {
       if (e instanceof ApiError && e.code === 'ERR_INVALID_INPUT') {
         // 서버는 어느 필드가 틀렸는지 알려 주지 않는다 — 두 필드 아래에 형식을 함께 안내한다.
-        setErrors({ rating: RATING_HINT, content: CONTENT_HINT })
+        const invalid = { rating: RATING_HINT, content: CONTENT_HINT }
+        setErrors(invalid)
+        focusField(invalid)
         return
       }
       if (e instanceof ApiError && e.code === 'ERR_REVIEW_DUPLICATED') {
@@ -69,18 +90,19 @@ export function ReviewForm({
         onDuplicate?.()
         return
       }
+      if (e instanceof ApiError && e.status === 401) setGot401(true)
       if (!onError(e)) setFormError(describeApiError(e))
     },
   })
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    if (mutation.isPending) return
+    if (submitting.current) return
     setFormError(null)
     const invalid = validate(rating, content)
     setErrors(invalid)
-    if (invalid.rating) return document.getElementById(`${id}-rating-1`)?.focus()
-    if (invalid.content) return textarea.current?.focus()
+    if (invalid.rating || invalid.content) return focusField(invalid)
+    submitting.current = true
     mutation.mutate({ rating, content: content.trim() })
   }
 
@@ -102,6 +124,7 @@ export function ReviewForm({
                 name={`${id}-rating`}
                 value={n}
                 checked={rating === n}
+                aria-invalid={Boolean(errors.rating)}
                 onChange={() => {
                   setRating(n)
                   setErrors((v) => ({ ...v, rating: undefined }))

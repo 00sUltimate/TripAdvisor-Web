@@ -7,6 +7,7 @@ import { Button, Select } from '../../ui/controls'
 import { ErrorBanner, Skeleton } from '../../ui/feedback'
 import { Modal } from '../../ui/Modal'
 import { useToast } from '../../ui/useToast'
+import { SESSION_CHANGED } from './ReviewForm'
 
 const DAY_MS = 86_400_000
 export const PLAN_DAY_FULL = '이 일차에는 더 추가할 수 없어요.'
@@ -15,16 +16,24 @@ export const PLAN_DAY_FULL = '이 일차에는 더 추가할 수 없어요.'
 const dayCount = (plan: PlanSummary) => Math.round((Date.parse(plan.endDate) - Date.parse(plan.startDate)) / DAY_MS) + 1
 const dayDate = (plan: PlanSummary, dayNo: number) => new Date(Date.parse(plan.startDate) + (dayNo - 1) * DAY_MS).toISOString().slice(0, 10)
 
-// 열 때마다 새로 마운트한다 (호출부가 open 일 때만 그린다) — 이전 선택 · 오류가 남지 않게.
-export function PlanPickerModal({ placeId, onClose, onUnauthorized }: { placeId: number; onClose: () => void; onUnauthorized: () => void }) {
+// 열 때마다 새로 마운트한다 (호출부가 open 이고 로그인 상태일 때만 그린다) — 이전 선택 · 오류가 남지 않게.
+// 세션이 끝나면 (anonymous) 호출부가 이 모달을 내리고 로그인 유도로 바꾼다.
+export function PlanPickerModal({ placeId, onClose }: { placeId: number; onClose: () => void }) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const toast = useToast()
   const plans = useQuery({ queryKey: ['plans'], queryFn: ({ signal }) => fetchPlans(signal) })
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [dayNo, setDayNo] = useState(1)
-  const [error, setError] = useState<string | null>(null)
+  const [dayError, setDayError] = useState<string | null>(null)
+  const [formError, setFormError] = useState<string | null>(null)
   const plan = plans.data?.find((p) => p.planId === selectedId) ?? plans.data?.[0]
+  // 목록을 다시 받아 기본 일정이 바뀌거나 기간이 줄면 고른 일차가 범위를 벗어난다 — 표시 · 전송 모두 1로 되돌린다.
+  const day = plan && dayNo <= dayCount(plan) ? dayNo : 1
+  const clearErrors = () => {
+    setDayError(null)
+    setFormError(null)
+  }
 
   const add = useMutation({
     mutationFn: (target: { planId: number; dayNo: number }) => addPlanItem(target.planId, target.dayNo, placeId),
@@ -34,25 +43,26 @@ export function PlanPickerModal({ placeId, onClose, onUnauthorized }: { placeId:
       toast({ tone: 'success', message: '일정에 추가했어요.', actionLabel: '일정 열기', onAction: () => void navigate(`/plans/${target.planId}/edit`) })
     },
     onError: (e) => {
-      if (!(e instanceof ApiError)) return setError(describeApiError(e))
-      if (e.status === 401) return onUnauthorized()
+      if (!(e instanceof ApiError)) return setFormError(describeApiError(e))
+      // 세션이 끝난 401 이면 호출부가 모달을 내린다. 이 모달이 남아 있으면 로그인 상태 — 옛 세션의 401 이다.
+      if (e.status === 401) return setFormError(SESSION_CHANGED)
       // 읽기 전용 안내는 ApiErrorToaster 가 띄운다. 모달은 그대로 두어 다시 시도할 수 있게 한다.
       if (e.status === 503 && e.code === 'ERR_SERVICE_READ_ONLY') return
-      if (e.code === 'ERR_INVALID_PLAN') return setError(PLAN_DAY_FULL)
+      if (e.code === 'ERR_INVALID_PLAN') return setDayError(PLAN_DAY_FULL)
       if (e.code === 'ERR_PLAN_FORBIDDEN' || e.code === 'ERR_PLAN_NOT_FOUND') {
         toast({ tone: 'error', message: e.code === 'ERR_PLAN_FORBIDDEN' ? '이 일정에 추가할 권한이 없어요.' : '일정을 찾을 수 없어요.' })
         setSelectedId(null)
         void plans.refetch()
         return
       }
-      setError(describeApiError(e))
+      setFormError(describeApiError(e))
     },
   })
 
   const submit = () => {
     if (!plan || add.isPending) return
-    setError(null)
-    add.mutate({ planId: plan.planId, dayNo })
+    clearErrors()
+    add.mutate({ planId: plan.planId, dayNo: day })
   }
 
   let body
@@ -91,7 +101,7 @@ export function PlanPickerModal({ placeId, onClose, onUnauthorized }: { placeId:
           onChange={(e) => {
             setSelectedId(Number(e.target.value))
             setDayNo(1)
-            setError(null)
+            clearErrors()
           }}
         >
           {plans.data.map((p) => (
@@ -102,11 +112,11 @@ export function PlanPickerModal({ placeId, onClose, onUnauthorized }: { placeId:
         </Select>
         <Select
           label="일차"
-          value={dayNo}
-          error={error ?? undefined}
+          value={day}
+          error={dayError ?? undefined}
           onChange={(e) => {
             setDayNo(Number(e.target.value))
-            setError(null)
+            clearErrors()
           }}
         >
           {Array.from({ length: dayCount(plan) }, (_, i) => (
@@ -138,6 +148,11 @@ export function PlanPickerModal({ placeId, onClose, onUnauthorized }: { placeId:
         )
       }
     >
+      {formError && (
+        <p className="place-review-form-error place-plan-error" role="alert">
+          {formError}
+        </p>
+      )}
       {body}
     </Modal>
   )

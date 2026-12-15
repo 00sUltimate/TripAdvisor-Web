@@ -1265,6 +1265,10 @@ button:disabled {
   gap: 14px;
 }
 
+.place-plan-error {
+  margin-bottom: 14px;
+}
+
 .place-plan-empty {
   display: grid;
   justify-items: start;

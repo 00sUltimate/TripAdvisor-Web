@@ -56,22 +56,31 @@ export function PlaceReviews({ placeId, onUnauthorized, onPlaceGone }: ReviewsPr
     return true
   }
 
-  // 삭제한 리뷰가 목록에서 빠진 뒤 포커스를 제목으로 옮긴다 (누른 버튼이 사라져 body 로 흐르지 않게).
-  const focusHeading = useRef(false)
+  // 목록을 다시 받은 뒤 할 일 — 삭제 뒤 제목으로 포커스, 409 뒤 내 리뷰로 스크롤.
+  // 재조회가 끝나면 (성공 · 실패 모두) 한 번만 하고 지운다. since 는 요청 시점의 마지막 갱신 시각이다.
+  const afterRefetch = useRef<{ action: 'focusHeading' | 'showMine'; since: number } | null>(null)
+  const settledAt = Math.max(reviews.dataUpdatedAt, reviews.errorUpdatedAt)
+  const refreshThen = (action: 'focusHeading' | 'showMine') => {
+    afterRefetch.current = { action, since: settledAt }
+    refresh()
+  }
   useEffect(() => {
-    if (!focusHeading.current) return
-    focusHeading.current = false
-    headingRef.current?.focus()
-  }, [data])
-
-  // 409: 내 리뷰가 지금 보이는 페이지에 있으면 그리로 옮긴다.
-  const showMine = () => {
+    const pending = afterRefetch.current
+    if (!pending || settledAt <= pending.since) return
+    afterRefetch.current = null
+    if (pending.action === 'focusHeading') return headingRef.current?.focus()
+    // 내 리뷰가 다시 받은 페이지에 있을 때만 옮긴다 (회원별 리뷰 조회 API 가 없다).
     const own = data?.items.find(mine)
     const el = own && document.getElementById(reviewDomId(own.reviewId))
-    if (!el) return
-    el.scrollIntoView({ block: 'center' })
-    el.focus()
-  }
+    el?.scrollIntoView({ block: 'center' })
+    el?.focus()
+  })
+
+  // 목록 조회에서 관광지가 없어졌으면 쓰기 경로와 같이 탐색 화면으로 보낸다.
+  const listGone = reviews.error instanceof ApiError && reviews.error.code === 'ERR_PLACE_NOT_FOUND'
+  useEffect(() => {
+    if (listGone) onPlaceGone()
+  }, [listGone, onPlaceGone])
 
   return (
     <section className="place-reviews" aria-labelledby="place-reviews-heading">
@@ -88,7 +97,7 @@ export function PlaceReviews({ placeId, onUnauthorized, onPlaceGone }: ReviewsPr
             refresh()
           }}
           onError={handleWriteError}
-          onDuplicate={showMine}
+          onDuplicate={() => refreshThen('showMine')}
         />
       ) : status === 'anonymous' ? (
         <div className="place-review-login">
@@ -117,10 +126,7 @@ export function PlaceReviews({ placeId, onUnauthorized, onPlaceGone }: ReviewsPr
                 own={mine(review)}
                 onError={handleWriteError}
                 onChanged={refresh}
-                onDeleted={() => {
-                  focusHeading.current = true
-                  refresh()
-                }}
+                onDeleted={() => refreshThen('focusHeading')}
               />
             ))}
           </ul>

@@ -16,8 +16,10 @@ import { useToast } from '../ui/useToast'
 
 export const PLACE_NOT_FOUND = '관광지를 찾을 수 없어요.'
 
-// TourAPI 개요에는 <br> 이 섞여 온다 — HTML 로 그리지 않고 줄바꿈으로만 바꾼다.
-const plainOverview = (overview: string) => overview.replace(/<br\s*\/?>/gi, '\n').trim()
+// TourAPI 개요는 HTML 조각 (<br> · 태그 · 엔티티) 이다. <br> 은 줄바꿈으로 바꾸고 나머지 태그는 벗겨 텍스트로만 그린다.
+// DOMParser 문서는 스크립트를 실행하지 않고 이미지도 불러오지 않는다.
+const plainOverview = (overview: string) =>
+  (new DOMParser().parseFromString(overview.replace(/<br\s*\/?>/gi, '\n'), 'text/html').body.textContent ?? '').trim()
 
 // 관광지가 바뀌면 리뷰 페이지 · 모달 · 지도 상태를 모두 새로 시작한다.
 export default function PlaceDetailPage() {
@@ -52,7 +54,10 @@ function PlaceDetail({ rawId }: { rawId: string }) {
   // 일정 모달이 열린 채 세션이 끝나면 (일정 목록 401 등) 로그인 유도로 바꾼다.
   if (dialog === 'login' && status === 'authenticated') setDialog(null)
   const loginOpen = (dialog === 'login' || dialog === 'plan') && status === 'anonymous'
-  const openPlan = () => setDialog(status === 'authenticated' ? 'plan' : 'login')
+  // 세션 복원 중에는 회원인지 아직 모른다 — 누른 것을 무시한다 (포커스가 남도록 disabled 대신 aria-disabled).
+  const openPlan = () => {
+    if (status !== 'loading') setDialog(status === 'authenticated' ? 'plan' : 'login')
+  }
   const unauthorized = () => setDialog('login')
 
   if (gone) return null
@@ -84,7 +89,9 @@ function PlaceDetail({ rawId }: { rawId: string }) {
               <p className="place-addr">{data.addr ?? '주소 정보 없음'}</p>
               <PlaceRating place={data} />
               <div>
-                <Button onClick={openPlan}>일정에 추가</Button>
+                <Button aria-disabled={status === 'loading'} onClick={openPlan}>
+                  일정에 추가
+                </Button>
               </div>
             </div>
           </header>
@@ -101,7 +108,7 @@ function PlaceDetail({ rawId }: { rawId: string }) {
       )}
       {placeId !== null && <PlaceReviews placeId={placeId} onUnauthorized={unauthorized} onPlaceGone={() => setPlaceGone(true)} />}
       {dialog === 'plan' && status === 'authenticated' && placeId !== null && (
-        <PlanPickerModal placeId={placeId} onClose={() => setDialog(null)} onUnauthorized={unauthorized} />
+        <PlanPickerModal placeId={placeId} onClose={() => setDialog(null)} />
       )}
       <Modal
         open={loginOpen}
