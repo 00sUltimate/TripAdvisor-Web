@@ -543,8 +543,13 @@ test('보관한 뒤 서버 일정이 바뀌었으면 복원할 때 덮어쓰기 
   cleanup()
   serverTitle = '다른 곳에서 바꾼 제목'
   renderAt('/plans/5/edit')
+  expect(await screen.findByText(DRAFT_CONFLICT, { exact: false })).toBeInTheDocument()
+  // 충돌을 풀지 않고 (저장 · 버리기 없이) 고친 뒤 다시 열어도 경고가 남는다 — 보관본의 원래 base 를 유지한다.
+  await user.type(titleInput(), '#')
+  cleanup()
+  renderAt('/plans/5/edit')
   const notice = (await screen.findByText(DRAFT_CONFLICT, { exact: false })).closest<HTMLElement>('.plan-edit-notice')!
-  expect(titleInput()).toHaveValue('부산 2박 3일!')
+  expect(titleInput()).toHaveValue('부산 2박 3일!#')
   await user.click(within(notice).getByRole('button', { name: '버리기' }))
   expect(titleInput()).toHaveValue('다른 곳에서 바꾼 제목')
   expect(sessionStorage.getItem(DRAFT_KEY)).toBeNull()
@@ -614,4 +619,25 @@ test('마지막 항목의 [아래로] 는 아무것도 바꾸지 않고 포커�
 test('없는 날짜 (2027-02-30) 는 기간 위반으로 본다 (date 입력이 거르지 못하는 보관본 · 직접 입력 경로)', () => {
   expect(validatePlan({ title: 't', startDate: '2027-02-01', endDate: '2027-02-30', days: [[]] }).period).toBe(DATES_REQUIRED)
   expect(validatePlan({ title: 't', startDate: '2027-02-01', endDate: '2027-02-28', days: [[]] }).period).toBeUndefined()
+})
+
+test('캐시에 옛 일정이 남아 있어도 편집기는 마운트 뒤 새로 받은 일정으로 시작하고, 저장하면 새 항목이 본문에 들어간다', async () => {
+  signIn()
+  let added = false
+  const fetchMock = stubApi({
+    'GET /api/v1/plans/5': () =>
+      json(200, added ? planDetail({ days: [...planDetail().days, { dayNo: 2, items: [item(9, '감천문화마을')] }] }) : planDetail()),
+    'PUT /api/v1/plans/5': () => json(200, planDetail()),
+  })
+  const user = userEvent.setup()
+  renderAt('/plans/5')
+  await screen.findByRole('heading', { name: '부산 2박 3일', level: 1 })
+  // 다른 화면 (S03 [일정에 추가]) 에서 같은 일정에 항목이 추가됐다 — ['plan', 5] 캐시는 옛 값이다.
+  added = true
+  await user.click(screen.getByRole('link', { name: '수정' }))
+  await user.click(await screen.findByRole('button', { name: /^Day 2/ }))
+  expect(itemTitles()).toEqual(['감천문화마을'])
+  await user.click(save())
+  await waitFor(() => expect(callsTo(fetchMock, 'PUT /api/v1/plans/5')).toHaveLength(1))
+  expect(bodyOf(fetchMock, 'PUT /api/v1/plans/5').days).toContainEqual({ dayNo: 2, items: [{ placeId: 90 }] })
 })

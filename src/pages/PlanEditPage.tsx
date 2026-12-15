@@ -27,7 +27,7 @@ import {
 import { PlanRouteMap } from '../features/plans/PlanRouteMap'
 import { goneMessage, usePlanGone } from '../features/plans/usePlanGone'
 import { ApiError, describeApiError } from '../lib/api/client'
-import { createPlan, fetchPlan, updatePlan, type Place, type PlanInput } from '../lib/api/endpoints'
+import { createPlan, fetchPlan, updatePlan, type Place, type PlanDetail, type PlanInput } from '../lib/api/endpoints'
 import { Button, TextField } from '../ui/controls'
 import { ErrorBanner, Skeleton } from '../ui/feedback'
 import { useToast } from '../ui/useToast'
@@ -56,10 +56,15 @@ function ExistingPlanEditor({ raw }: { raw: string }) {
   })
   const gone = planId === null ? PLAN_NOT_FOUND : goneMessage(plan.error)
   usePlanGone(gone)
+  // 캐시에는 다른 화면 (S03 [일정에 추가] 등) 이 바꾸기 전의 일정이 남아 있을 수 있다 — 그대로 시작해 저장하면 PUT 이 그 변경을 지운다.
+  // 마운트 뒤 새로 받은 응답으로만 편집기를 시작하고, 시작한 뒤에는 다시 받은 응답이 편집 내용을 덮지 않도록 그대로 둔다 (렌더 중 state 조정).
+  const fresh = plan.isSuccess && plan.isFetchedAfterMount && !plan.isFetching ? plan.data : null
+  const [startedWith, setStartedWith] = useState<PlanDetail | null>(null)
+  if (!startedWith && fresh) setStartedWith(fresh)
   if (gone) return null
-  const data = plan.data
+  const data = startedWith ?? fresh
   if (data) return <PlanEditor planId={data.planId} base={() => fromDetail(data)} />
-  return plan.isError ? (
+  return plan.isError && !plan.isFetching ? (
     <div className="plan-edit">
       <ErrorBanner title="일정을 불러오지 못했어요." description={describeApiError(plan.error)} onRetry={() => void plan.refetch()} />
     </div>
@@ -94,14 +99,17 @@ function PlanEditor({ planId, base }: { planId: number | null; base: () => PlanD
       restored: stored !== null,
       baseSignature,
       conflict: stored !== null && stored.base !== baseSignature,
+      storedBase: stored ? stored.base : baseSignature,
     }
   })
   const [draft, setDraft] = useState(start.draft)
   const [restored, setRestored] = useState(start.restored)
   // 보관본이 있는 동안 (복원했거나 401 · 503 으로 남겼을 때) 은 고칠 때마다 보관본도 갱신한다.
   const [persisting, setPersisting] = useState(start.restored)
+  // 보관본의 기준 서버 일정. 충돌한 보관본은 저장에 성공하거나 [버리기] 할 때까지 원래 base 를 유지해야 다시 열어도 경고가 남는다.
+  const [storeBase, setStoreBase] = useState(start.storedBase)
   const store = (next: PlanDraft) => {
-    if (ownerId !== null) saveDraft(storageKey, next, { memberId: ownerId, base: start.baseSignature })
+    if (ownerId !== null) saveDraft(storageKey, next, { memberId: ownerId, base: storeBase })
   }
   useEffect(() => {
     if (persisting) store(draft)
@@ -199,6 +207,7 @@ function PlanEditor({ planId, base }: { planId: number | null; base: () => PlanD
   const discard = () => {
     removeDraft(storageKey)
     setPersisting(false)
+    setStoreBase(start.baseSignature)
     const fresh = base()
     setDraft({ ...fresh, days: fitDays(fresh.days, fresh.startDate, fresh.endDate) })
     setRestored(false)

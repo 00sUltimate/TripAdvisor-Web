@@ -402,6 +402,7 @@ test('[일정에 추가]: 내 일정 · 일차를 골라 추가하면 토스트�
     'GET /api/v1/plans': () => json(200, { items: plans }),
     'POST /api/v1/plans/10/items': () => json(201, { itemId: 501, dayNo: 3, seq: 1, placeId: 1 }),
   })
+  const invalidate = vi.spyOn(QueryClient.prototype, 'invalidateQueries')
   const user = userEvent.setup()
   renderAt()
   const dialog = await openPlanModal(user)
@@ -414,6 +415,8 @@ test('[일정에 추가]: 내 일정 · 일차를 골라 추가하면 토스트�
   await user.click(within(dialog).getByRole('button', { name: '추가' }))
   expect(await screen.findByText('일정에 추가했어요.')).toBeInTheDocument()
   expect(bodyOf(fetchMock, 'POST /api/v1/plans/10/items')).toEqual({ dayNo: 3, placeId: 1 })
+  // 편집기 (S04) 가 추가 전 캐시로 시작하지 않게 그 일정의 상세도 새로 받게 한다.
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ['plan', 10] })
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: '일정에 추가' })).toHaveFocus()
   await user.click(screen.getByRole('button', { name: '일정 열기' }))
