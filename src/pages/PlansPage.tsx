@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { describeApiError } from '../lib/api/client'
 import { fetchPlans } from '../lib/api/endpoints'
+import { localDate } from '../lib/localDate'
 import { EmptyState, ErrorBanner, Skeleton } from '../ui/feedback'
 
 const SKELETON_ROWS = 3
@@ -46,7 +47,7 @@ export default function PlansPage() {
               <Link to={`/plans/${plan.planId}`} className="plans-card">
                 <strong>{plan.title}</strong>
                 <span>{`${plan.startDate} ~ ${plan.endDate}`}</span>
-                <span>{`장소 ${plan.placeCount}곳 · ${plan.createdAt.slice(0, 10)} 만듦`}</span>
+                <span>{`장소 ${plan.placeCount}곳 · ${localDate(plan.createdAt)} 만듦`}</span>
               </Link>
             </li>
           ))}

@@ -16,6 +16,7 @@ import {
   loadDraft,
   newKey,
   parsePlanId,
+  planSignature,
   removeDraft,
   saveDraft,
   toInput,
@@ -33,9 +34,12 @@ import { useToast } from '../ui/useToast'
 
 export const DRAFT_RESTORED = '임시 보관한 편집 내용을 불러왔어요.'
 export const DRAFT_KEPT = '편집 내용을 이 브라우저에 임시 보관했어요. 잠시 후 다시 저장해 주세요.'
+export const DRAFT_CONFLICT = '임시 보관한 뒤 다른 곳에서 일정이 바뀌었어요. 저장하면 그 변경을 덮어써요.'
 export const SERVER_INVALID_PLAN = '일정 규칙에 맞지 않아 저장하지 못했어요. 기간 · 일차별 장소 수 · 담은 장소가 아직 있는지 확인해 주세요.'
 
 const isReadOnly = (e: unknown) => e instanceof ApiError && e.status === 503 && e.code === 'ERR_SERVICE_READ_ONLY'
+// 다시 시도하면 될 실패 — 편집 내용을 보관해 둔다 (code 없는 503 포함).
+const keepsDraft = (e: unknown) => e instanceof ApiError && (e.status === 401 || e.status === 503)
 
 // /plans/new 와 /plans/:planId/edit 가 같은 편집기를 쓴다. 일정이 바뀌면 편집 상태를 모두 새로 시작한다.
 export default function PlanEditPage() {
@@ -73,17 +77,35 @@ type Pos = { day: number; index: number }
 // base 는 처음 한 번만 읽는다 — 다시 받은 서버 데이터가 편집 중인 내용을 덮지 않게.
 function PlanEditor({ planId, base }: { planId: number | null; base: () => PlanDraft }) {
   const storageKey = draftKey(planId)
-  const { status } = useAuth()
+  const { status, member } = useAuth()
+  // 보관본의 주인. 세션이 끝난 뒤 (member 가 비어도) 들어올 때의 회원으로 보관한다. RequireAuth 아래라 처음에는 항상 있다.
+  const [ownerId, setOwnerId] = useState(member?.memberId ?? null)
+  if (member && member.memberId !== ownerId) setOwnerId(member.memberId)
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const toast = useToast()
   const [start] = useState(() => {
-    const stored = loadDraft(storageKey)
-    const draft = stored ?? base()
-    return { draft: { ...draft, days: fitDays(draft.days, draft.startDate, draft.endDate) }, restored: stored !== null }
+    const server = base()
+    const stored = member ? loadDraft(storageKey, member.memberId) : null
+    const baseSignature = planId === null ? null : planSignature(server)
+    const draft = stored?.draft ?? server
+    return {
+      draft: { ...draft, days: fitDays(draft.days, draft.startDate, draft.endDate) },
+      restored: stored !== null,
+      baseSignature,
+      conflict: stored !== null && stored.base !== baseSignature,
+    }
   })
   const [draft, setDraft] = useState(start.draft)
   const [restored, setRestored] = useState(start.restored)
+  // 보관본이 있는 동안 (복원했거나 401 · 503 으로 남겼을 때) 은 고칠 때마다 보관본도 갱신한다.
+  const [persisting, setPersisting] = useState(start.restored)
+  const store = (next: PlanDraft) => {
+    if (ownerId !== null) saveDraft(storageKey, next, { memberId: ownerId, base: start.baseSignature })
+  }
+  useEffect(() => {
+    if (persisting) store(draft)
+  })
   const [activeDay, setActiveDay] = useState(0)
   const [submitted, setSubmitted] = useState(false)
   const [serverTitleError, setServerTitleError] = useState<string | null>(null)
@@ -176,9 +198,11 @@ function PlanEditor({ planId, base }: { planId: number | null; base: () => PlanD
 
   const discard = () => {
     removeDraft(storageKey)
+    setPersisting(false)
     const fresh = base()
     setDraft({ ...fresh, days: fitDays(fresh.days, fresh.startDate, fresh.endDate) })
     setRestored(false)
+    setKept(false)
     setActiveDay(0)
     announce('임시 보관한 편집 내용을 버렸어요.')
   }
@@ -189,6 +213,7 @@ function PlanEditor({ planId, base }: { planId: number | null; base: () => PlanD
       submitting.current = false
     },
     onSuccess: (saved) => {
+      setPersisting(false)
       removeDraft(storageKey)
       queryClient.setQueryData(['plan', saved.planId], saved)
       void queryClient.invalidateQueries({ queryKey: ['plans'] })
@@ -197,11 +222,15 @@ function PlanEditor({ planId, base }: { planId: number | null; base: () => PlanD
     },
     onError: (e) => {
       // 401 · 503 이면 제출 때 보관한 편집 내용을 남긴다 (로그인 뒤 · 잠시 뒤 복원). 그 밖의 실패는 화면에 그대로 있으니 지운다.
-      if (!(e instanceof ApiError && e.status === 401) && !isReadOnly(e)) removeDraft(storageKey)
+      setPersisting(keepsDraft(e))
+      if (!keepsDraft(e)) removeDraft(storageKey)
       if (!(e instanceof ApiError)) return setFormError(describeApiError(e))
       if (e.status === 401) return setGot401(true)
-      // 저장 불가 안내 토스트는 ApiErrorToaster 가 띄운다 — 여기서는 보관했다는 사실만 알린다.
-      if (isReadOnly(e)) return setKept(true)
+      // 읽기 전용 안내 토스트는 ApiErrorToaster 가 띄운다 — 여기서는 보관했다는 사실만 알린다. code 없는 503 은 오류도 함께 보인다.
+      if (e.status === 503) {
+        if (!isReadOnly(e)) setFormError(describeApiError(e))
+        return setKept(true)
+      }
       if (e.code === 'ERR_INVALID_INPUT') {
         setServerTitleError(TITLE_HINT)
         return titleRef.current?.focus()
@@ -232,7 +261,7 @@ function PlanEditor({ planId, base }: { planId: number | null; base: () => PlanD
       focusAfter.current = 'day-heading'
       return
     }
-    saveDraft(storageKey, draft)
+    store(draft)
     submitting.current = true
     save.mutate(toInput(draft))
   }
@@ -268,7 +297,7 @@ function PlanEditor({ planId, base }: { planId: number | null; base: () => PlanD
       </form>
       {restored && (
         <div className="plan-edit-notice" role="status">
-          <p>{DRAFT_RESTORED}</p>
+          <p>{start.conflict ? `${DRAFT_RESTORED} ${DRAFT_CONFLICT}` : DRAFT_RESTORED}</p>
           <Button variant="secondary" onClick={discard}>
             버리기
           </Button>

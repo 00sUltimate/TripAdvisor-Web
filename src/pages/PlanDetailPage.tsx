@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { SESSION_CHANGED } from '../features/places/ReviewForm'
-import { PLAN_NOT_FOUND, dayCount, dayDate, parsePlanId } from '../features/plans/planModel'
+import { PLAN_NOT_FOUND, dayCount, dayDate, draftKey, parsePlanId, removeDraft } from '../features/plans/planModel'
 import { PlanRouteMap } from '../features/plans/PlanRouteMap'
 import { goneMessage, usePlanGone } from '../features/plans/usePlanGone'
 import { ApiError, describeApiError } from '../lib/api/client'
@@ -68,6 +68,7 @@ function PlanBody({ plan, onGone }: { plan: PlanDetail; onGone: (message: string
     },
     onSuccess: () => {
       queryClient.removeQueries({ queryKey: ['plan', plan.planId] })
+      removeDraft(draftKey(plan.planId)) // 지운 일정의 보관본은 복원할 곳이 없다.
       void queryClient.invalidateQueries({ queryKey: ['plans'] })
       toast({ tone: 'success', message: '일정을 삭제했어요.' })
       void navigate('/plans', { replace: true })

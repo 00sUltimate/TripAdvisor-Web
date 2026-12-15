@@ -1,4 +1,5 @@
 import type { PlanDetail, PlanInput } from '../../lib/api/endpoints'
+import { localDate } from '../../lib/localDate'
 
 // WAS TripService 의 일정 규칙과 같은 값이다. 서버 400 은 어느 일차 · 항목인지 알려 주지 않아 저장 전에 같은 규칙으로 위치를 찾는다.
 export const MAX_DAYS = 30
@@ -37,7 +38,11 @@ export interface PlanErrors {
 let lastKey = 0
 export const newKey = () => `item-${++lastKey}`
 
-const isDate = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v))
+// 2027-02-30 처럼 엔진이 다음 달로 넘겨 읽는 값은 왕복 비교로 거부한다.
+const isDate = (v: string) => {
+  const t = /^\d{4}-\d{2}-\d{2}$/.test(v) ? Date.parse(v) : NaN
+  return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === v
+}
 // 'YYYY-MM-DD' 는 UTC 자정으로 해석되므로 차이가 정확히 일 단위다. 날짜가 비었거나 틀리면 null.
 export function dayCount(startDate: string, endDate: string): number | null {
   if (!isDate(startDate) || !isDate(endDate)) return null
@@ -92,33 +97,53 @@ export function fromDetail(plan: PlanDetail): PlanDraft {
   return { title: plan.title, startDate: plan.startDate, endDate: plan.endDate, days: fitDays(Array.from(days, (d) => d ?? []), plan.startDate, plan.endDate) }
 }
 
-const localToday = () => {
-  const d = new Date()
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
-export const emptyDraft = (): PlanDraft => ({ title: '', startDate: localToday(), endDate: localToday(), days: [[]] })
+export const emptyDraft = (): PlanDraft => ({ title: '', startDate: localDate(new Date()), endDate: localDate(new Date()), days: [[]] })
+
+// 편집 시작점 (서버 일정) 의 지문. 보관한 뒤 서버 일정이 바뀌었는지 복원할 때 비교한다.
+export const planSignature = (d: PlanDraft) =>
+  JSON.stringify([d.title, d.startDate, d.endDate, d.days.map((items) => items.map((it) => [it.placeId, it.memo]))])
 
 // 401 · 503 으로 저장하지 못한 편집 내용을 같은 탭에 보관한다. 탭을 닫으면 사라져 공용 PC 에 남지 않는다 (sessionStorage).
+// 같은 탭에서 다른 회원이 로그인할 수 있어 보관한 회원 (memberId) 을 함께 두고, 복원은 같은 회원에게만 한다.
 export const draftKey = (planId: number | null) => `endlesstrip.planDraft.${planId ?? 'new'}`
+export interface StoredDraft {
+  draft: PlanDraft
+  base: string | null // 기존 일정이면 보관 당시 서버 일정의 planSignature
+}
 
-export function saveDraft(key: string, draft: PlanDraft) {
+export function saveDraft(key: string, draft: PlanDraft, owner: { memberId: number; base: string | null }) {
+  const days = draft.days.map((items) => items.map(({ placeId, title, lat, lng, memo }) => ({ placeId, title, lat, lng, memo })))
   try {
-    sessionStorage.setItem(key, JSON.stringify({ ...draft, days: draft.days.map((items) => items.map(({ placeId, title, lat, lng, memo }) => ({ placeId, title, lat, lng, memo }))) }))
+    sessionStorage.setItem(key, JSON.stringify({ ...draft, days, ...owner }))
   } catch (e) {
     console.warn('plan draft not stored', e) // 용량 초과 · 저장소 차단 — 화면의 편집 내용은 그대로 남는다.
   }
 }
-export const removeDraft = (key: string) => sessionStorage.removeItem(key)
+export function removeDraft(key: string) {
+  try {
+    sessionStorage.removeItem(key)
+  } catch (e) {
+    console.warn('plan draft not removed', e)
+  }
+}
 
 const isNumOrNull = (v: unknown) => v === null || (typeof v === 'number' && Number.isFinite(v))
-// 저장소 값은 다른 버전이 남긴 것일 수도 있다 — 모양이 틀리면 버리고 없는 것으로 본다.
-export function loadDraft(key: string): PlanDraft | null {
-  const raw = sessionStorage.getItem(key)
+// 저장소 값은 다른 버전 · 다른 회원이 남긴 것일 수도 있다 — 모양이 틀리거나 주인이 다르면 지우고 없는 것으로 본다.
+export function loadDraft(key: string, memberId: number): StoredDraft | null {
+  let raw: string | null
+  try {
+    raw = sessionStorage.getItem(key)
+  } catch (e) {
+    console.warn('plan draft unreadable', e)
+    return null
+  }
   if (raw === null) return null
   try {
     const v = JSON.parse(raw) as Record<string, unknown>
     const days = v.days
     const ok =
+      v.memberId === memberId &&
+      (v.base === null || typeof v.base === 'string') &&
       typeof v.title === 'string' &&
       typeof v.startDate === 'string' &&
       typeof v.endDate === 'string' &&
@@ -132,7 +157,10 @@ export function loadDraft(key: string): PlanDraft | null {
       )
     if (ok) {
       const stored = days as Omit<EditorItem, 'key'>[][]
-      return { title: v.title as string, startDate: v.startDate as string, endDate: v.endDate as string, days: stored.map((items) => items.map((it) => ({ ...it, key: newKey() }))) }
+      return {
+        draft: { title: v.title as string, startDate: v.startDate as string, endDate: v.endDate as string, days: stored.map((items) => items.map((it) => ({ ...it, key: newKey() }))) },
+        base: v.base as string | null,
+      }
     }
   } catch (e) {
     console.warn('plan draft unreadable', e)

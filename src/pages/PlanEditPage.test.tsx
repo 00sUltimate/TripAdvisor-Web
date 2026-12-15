@@ -8,8 +8,8 @@ import AppProviders from '../app/AppProviders'
 import { tokenStore } from '../auth/tokenStore'
 import type { PlanDetail, PlanInput, PlanItem } from '../lib/api/endpoints'
 import { loadKakaoMap, type KakaoMaps } from '../lib/kakaoMap'
-import { DAY_FULL, DAY_OUT_OF_RANGE, END_BEFORE_START, PERIOD_TOO_LONG, TITLE_HINT } from '../features/plans/planModel'
-import { DRAFT_KEPT, DRAFT_RESTORED, SERVER_INVALID_PLAN } from './PlanEditPage'
+import { DATES_REQUIRED, DAY_FULL, DAY_OUT_OF_RANGE, END_BEFORE_START, PERIOD_TOO_LONG, TITLE_HINT, validatePlan } from '../features/plans/planModel'
+import { DRAFT_CONFLICT, DRAFT_KEPT, DRAFT_RESTORED, SERVER_INVALID_PLAN } from './PlanEditPage'
 
 vi.mock('../lib/kakaoMap', () => ({ loadKakaoMap: vi.fn() }))
 
@@ -56,7 +56,8 @@ const place = (placeId: number, title: string) => ({
 
 // 지도 SDK 의 최소 가짜 — 경로 선마다 path 길이를 남긴다.
 function fakeKakao() {
-  const calls = { maps: 0, overlays: 0, polylines: [] as number[] }
+  // live: 지도에 붙어 있는 overlay · polyline 수 (setMap(null) 로 떼면 준다).
+  const calls = { maps: 0, overlays: 0, polylines: [] as number[], live: 0, removedPolylines: 0 }
   class LatLng {
     constructor(
       readonly lat: number,
@@ -77,14 +78,22 @@ function fakeKakao() {
   class CustomOverlay {
     constructor() {
       calls.overlays++
+      calls.live++
     }
-    setMap() {}
+    setMap(map: unknown) {
+      if (map === null) calls.live--
+    }
   }
   class Polyline {
     constructor(options: { path: unknown[] }) {
       calls.polylines.push(options.path.length)
+      calls.live++
     }
-    setMap() {}
+    setMap(map: unknown) {
+      if (map !== null) return
+      calls.live--
+      calls.removedPolylines++
+    }
   }
   return { maps: { LatLng, LatLngBounds, Map: FakeMap, CustomOverlay, Polyline } as unknown as KakaoMaps, calls }
 }
@@ -110,7 +119,7 @@ type Handler = (url: URL, init?: RequestInit) => Response | Promise<Response>
 function stubApi(routes: Record<string, Handler>) {
   const all: Record<string, Handler> = {
     'POST /api/v1/auth/refresh': () => json(200, tokens),
-    'GET /api/v1/members/me': () => json(200, { memberId: 7, email: 'me@test', nickname: '나', role: 'USER' }),
+    'GET /api/v1/members/me': () => json(200, { memberId: me.id, email: 'me@test', nickname: '나', role: 'USER' }),
     'GET /api/v1/plans/5': () => json(200, planDetail()),
     'GET /api/v1/plans': () => json(200, { items: [] }),
     'GET /api/v1/areas': () => json(200, { items: [{ areaCode: 26, name: '부산', sigungus: [] }] }),
@@ -128,7 +137,10 @@ function stubApi(routes: Record<string, Handler>) {
 const callsTo = (m: ReturnType<typeof stubApi>, key: string) =>
   m.mock.calls.filter(([u, init]) => `${init?.method ?? 'GET'} ${new URL(u, 'http://localhost').pathname}` === key)
 const bodyOf = (m: ReturnType<typeof stubApi>, key: string) => JSON.parse(String(callsTo(m, key).at(-1)![1]!.body)) as PlanInput
-const storedDraft = () => JSON.parse(sessionStorage.getItem(DRAFT_KEY) ?? 'null') as { title: string; days: { placeId: number }[][] } | null
+// 로그인한 회원 — 테스트 중에 바꿔 다른 회원의 로그인을 흉내 낸다.
+const me = { id: 7 }
+const storedDraft = (key = DRAFT_KEY) =>
+  JSON.parse(sessionStorage.getItem(key) ?? 'null') as { title: string; memberId: number; days: { placeId: number }[][] } | null
 
 const signIn = () => localStorage.setItem('endlesstrip.refreshToken', 'r-0')
 const itemTitles = () =>
@@ -140,6 +152,7 @@ let kakao: ReturnType<typeof fakeKakao>
 beforeEach(() => {
   tokenStore.clear()
   sessionStorage.clear()
+  me.id = 7
   kakao = fakeKakao()
   vi.mocked(loadKakaoMap).mockResolvedValue(kakao.maps)
   vi.stubGlobal('ResizeObserver', class {
@@ -279,7 +292,7 @@ test('401 (세션 만료): 편집 내용을 sessionStorage 에 보관하고 S01 
   await user.click(screen.getByRole('button', { name: '동백섬 빼기' }))
   await user.click(save())
   await waitFor(() => expect(where()).toBe('/login?redirect=%2Fplans%2F5%2Fedit'))
-  expect(storedDraft()).toMatchObject({ title: '부산 바뀐 제목', startDate: '2027-01-01', endDate: '2027-01-03' })
+  expect(storedDraft()).toMatchObject({ title: '부산 바뀐 제목', startDate: '2027-01-01', endDate: '2027-01-03', memberId: 7 })
   expect(storedDraft()!.days.map((d) => d.map((it) => it.placeId))).toEqual([[10, 30], [], [40]])
 
   await user.type(screen.getByLabelText('이메일'), 'me@test')
@@ -414,6 +427,8 @@ test('세션이 바뀐 뒤 받은 401 (로그인 상태 유지) 은 로그인으
   await user.click(save())
   expect(await screen.findByRole('alert')).toHaveTextContent(SESSION_CHANGED)
   expect(where()).toBe('/plans/5/edit')
+  // 다시 시도할 수 있게 보관본을 남긴다.
+  expect(storedDraft()).toMatchObject({ title: '부산 2박 3일', memberId: 7 })
 })
 
 test.each([
@@ -456,4 +471,147 @@ test('모양이 틀린 보관본은 버리고 서버 내용으로 시작한다',
   expect(screen.queryByText(DRAFT_RESTORED)).not.toBeInTheDocument()
   expect(sessionStorage.getItem(DRAFT_KEY)).toBeNull()
   await waitFor(() => expect(kakao.calls.maps).toBe(1))
+})
+
+async function logInAs(user: ReturnType<typeof userEvent.setup>, memberId: number) {
+  me.id = memberId
+  await user.type(screen.getByLabelText('이메일'), 'someone@test')
+  await user.type(screen.getByLabelText('비밀번호'), 'password1')
+  await user.click(screen.getByRole('button', { name: '로그인' }))
+}
+// 첫 refresh 만 성공하고 저장은 401 — 세션이 끝나 S01 로 간다.
+const expiringRoutes = (save: string) => {
+  let refreshed = 0
+  return {
+    'POST /api/v1/auth/refresh': () => (refreshed++ === 0 ? json(200, tokens) : problem(401, 'ERR_INVALID_TOKEN')),
+    [save]: () => problem(401, 'ERR_UNAUTHORIZED'),
+    'POST /api/v1/auth/login': () => json(200, tokens),
+  }
+}
+
+test('새 일정 401: new 키로 보관하고, 같은 회원이 로그인하면 복원한다', async () => {
+  signIn()
+  stubApi(expiringRoutes('POST /api/v1/plans'))
+  const user = userEvent.setup()
+  renderAt('/plans/new')
+  await user.type(await screen.findByRole('textbox', { name: '일정 제목' }), '새 여행')
+  await user.click(save())
+  await waitFor(() => expect(where()).toBe('/login?redirect=%2Fplans%2Fnew'))
+  expect(storedDraft('endlesstrip.planDraft.new')).toMatchObject({ title: '새 여행', memberId: 7 })
+  await logInAs(user, 7)
+  await waitFor(() => expect(where()).toBe('/plans/new'))
+  expect(await screen.findByText(DRAFT_RESTORED)).toBeInTheDocument()
+  expect(titleInput()).toHaveValue('새 여행')
+})
+
+test('다른 회원이 같은 탭에서 로그인하면 보관본을 복원하지 않고 지운다', async () => {
+  signIn()
+  const fetchMock = stubApi(expiringRoutes('POST /api/v1/plans'))
+  const user = userEvent.setup()
+  renderAt('/plans/new')
+  await user.type(await screen.findByRole('textbox', { name: '일정 제목' }), 'A 의 여행')
+  await user.click(save())
+  await waitFor(() => expect(where()).toBe('/login?redirect=%2Fplans%2Fnew'))
+  expect(storedDraft('endlesstrip.planDraft.new')?.memberId).toBe(7)
+  await logInAs(user, 8)
+  await waitFor(() => expect(where()).toBe('/plans/new'))
+  expect(await screen.findByRole('heading', { name: '새 일정', level: 1 })).toBeInTheDocument()
+  expect(screen.queryByText(DRAFT_RESTORED)).not.toBeInTheDocument()
+  expect(titleInput()).toHaveValue('')
+  expect(sessionStorage.getItem('endlesstrip.planDraft.new')).toBeNull()
+  expect(callsTo(fetchMock, 'POST /api/v1/plans')).toHaveLength(1) // A 의 401 한 번뿐 — B 계정으로 보내지 않았다.
+})
+
+test('보관한 뒤 서버 일정이 바뀌었으면 복원할 때 덮어쓰기 경고를 붙인다', async () => {
+  signIn()
+  let serverTitle = '부산 2박 3일'
+  stubApi({
+    'GET /api/v1/plans/5': () => json(200, planDetail({ title: serverTitle })),
+    'PUT /api/v1/plans/5': () => problem(503, 'ERR_SERVICE_READ_ONLY'),
+  })
+  const user = userEvent.setup()
+  renderAt('/plans/5/edit')
+  await user.type(await screen.findByDisplayValue('부산 2박 3일'), '!')
+  await user.click(save())
+  expect(await screen.findByText(DRAFT_KEPT)).toBeInTheDocument()
+  // 같은 서버 상태로 다시 열면 경고 없이 복원한다.
+  cleanup()
+  renderAt('/plans/5/edit')
+  expect(await screen.findByText(DRAFT_RESTORED)).toBeInTheDocument()
+  expect(screen.queryByText(DRAFT_CONFLICT, { exact: false })).not.toBeInTheDocument()
+  // 다른 곳에서 일정이 바뀐 뒤 다시 열면 경고와 [버리기].
+  cleanup()
+  serverTitle = '다른 곳에서 바꾼 제목'
+  renderAt('/plans/5/edit')
+  const notice = (await screen.findByText(DRAFT_CONFLICT, { exact: false })).closest<HTMLElement>('.plan-edit-notice')!
+  expect(titleInput()).toHaveValue('부산 2박 3일!')
+  await user.click(within(notice).getByRole('button', { name: '버리기' }))
+  expect(titleInput()).toHaveValue('다른 곳에서 바꾼 제목')
+  expect(sessionStorage.getItem(DRAFT_KEY)).toBeNull()
+  await waitFor(() => expect(kakao.calls.maps).toBeGreaterThan(0))
+})
+
+test('503 뒤에 고친 내용도 보관본에 반영돼, 다시 열면 고친 제목이 복원된다', async () => {
+  signIn()
+  stubApi({ 'PUT /api/v1/plans/5': () => problem(503, 'ERR_SERVICE_READ_ONLY') })
+  const user = userEvent.setup()
+  renderAt('/plans/5/edit')
+  await user.type(await screen.findByDisplayValue('부산 2박 3일'), '!')
+  await user.click(save())
+  expect(await screen.findByText(DRAFT_KEPT)).toBeInTheDocument()
+  await user.type(titleInput(), '?')
+  await user.click(screen.getByRole('button', { name: '동백섬 빼기' }))
+  cleanup()
+  renderAt('/plans/5/edit')
+  expect(await screen.findByText(DRAFT_RESTORED)).toBeInTheDocument()
+  expect(titleInput()).toHaveValue('부산 2박 3일!?')
+  expect(itemTitles()).toEqual(['해운대해수욕장', '광안리해수욕장'])
+  await waitFor(() => expect(kakao.calls.maps).toBeGreaterThan(0))
+})
+
+test('code 없는 503 도 편집 내용을 보관하고 오류를 보인다', async () => {
+  signIn()
+  stubApi({ 'PUT /api/v1/plans/5': () => new Response('Service Unavailable', { status: 503 }) })
+  const user = userEvent.setup()
+  renderAt('/plans/5/edit')
+  await screen.findByDisplayValue('부산 2박 3일')
+  await user.click(save())
+  expect(await screen.findByText(DRAFT_KEPT)).toBeInTheDocument()
+  expect(screen.getByRole('alert')).toHaveTextContent('일시적인 오류가 발생했어요.')
+  expect(storedDraft()).toMatchObject({ title: '부산 2박 3일', memberId: 7 })
+})
+
+test('일차를 바꾸거나 화면을 떠나면 이전 마커 · 경로 선을 지도에서 뗀다', async () => {
+  signIn()
+  stubApi({})
+  const user = userEvent.setup()
+  renderAt('/plans/5/edit')
+  // Day 1: 좌표 있는 2곳 마커 + 선 1개.
+  await waitFor(() => expect(kakao.calls.live).toBe(3))
+  await user.click(screen.getByRole('button', { name: /^Day 3/ }))
+  // Day 3: 이전 3개를 떼고 마커 1개만.
+  await waitFor(() => expect(kakao.calls.live).toBe(1))
+  expect(kakao.calls.removedPolylines).toBe(1)
+  await user.click(screen.getByRole('link', { name: '내 일정' }))
+  await waitFor(() => expect(where()).toBe('/plans'))
+  expect(kakao.calls.live).toBe(0)
+})
+
+test('마지막 항목의 [아래로] 는 아무것도 바꾸지 않고 포커스를 그대로 둔다', async () => {
+  signIn()
+  stubApi({})
+  const user = userEvent.setup()
+  renderAt('/plans/5/edit')
+  const down = await screen.findByRole('button', { name: '광안리해수욕장 아래로' })
+  expect(down).toHaveAttribute('aria-disabled', 'true')
+  down.focus()
+  await user.keyboard('{Enter}')
+  expect(itemTitles()).toEqual(['해운대해수욕장', '동백섬', '광안리해수욕장'])
+  expect(down).toHaveFocus()
+  await waitFor(() => expect(kakao.calls.maps).toBe(1))
+})
+
+test('없는 날짜 (2027-02-30) 는 기간 위반으로 본다 (date 입력이 거르지 못하는 보관본 · 직접 입력 경로)', () => {
+  expect(validatePlan({ title: 't', startDate: '2027-02-01', endDate: '2027-02-30', days: [[]] }).period).toBe(DATES_REQUIRED)
+  expect(validatePlan({ title: 't', startDate: '2027-02-01', endDate: '2027-02-28', days: [[]] }).period).toBeUndefined()
 })

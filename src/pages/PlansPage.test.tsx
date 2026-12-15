@@ -111,6 +111,7 @@ const callsTo = (m: ReturnType<typeof stubApi>, key: string) =>
 let kakao: ReturnType<typeof fakeKakao>
 beforeEach(() => {
   tokenStore.clear()
+  sessionStorage.clear()
   localStorage.setItem('endlesstrip.refreshToken', 'r-0')
   kakao = fakeKakao()
   vi.mocked(loadKakaoMap).mockResolvedValue(kakao.maps)
@@ -183,6 +184,8 @@ test('상세: 기간 안의 모든 일차를 타임라인으로 보이고 (빈 �
 
 test('삭제: 확인 모달에서 [삭제] 하면 DELETE 후 목록으로 가고 토스트를 띄운다. 취소하면 [삭제] 로 포커스가 돌아간다', async () => {
   const fetchMock = stubApi({ 'DELETE /api/v1/plans/5': () => new Response(null, { status: 204 }) })
+  sessionStorage.setItem('endlesstrip.planDraft.5', '{}')
+  sessionStorage.setItem('endlesstrip.planDraft.6', '{}')
   const user = userEvent.setup()
   renderAt('/plans/5')
   const open = await screen.findByRole('button', { name: '삭제' })
@@ -194,6 +197,9 @@ test('삭제: 확인 모달에서 [삭제] 하면 DELETE 후 목록으로 가고
   await waitFor(() => expect(where()).toBe('/plans'))
   expect(callsTo(fetchMock, 'DELETE /api/v1/plans/5')).toHaveLength(1)
   expect(await screen.findByText('일정을 삭제했어요.')).toBeInTheDocument()
+  // 지운 일정의 보관본만 지운다.
+  expect(sessionStorage.getItem('endlesstrip.planDraft.5')).toBeNull()
+  expect(sessionStorage.getItem('endlesstrip.planDraft.6')).toBe('{}')
 })
 
 test('삭제 503 ERR_SERVICE_READ_ONLY: 공통 삭제 불가 안내를 한 번 띄우고 모달을 닫아 [삭제] 로 포커스를 돌려준다', async () => {

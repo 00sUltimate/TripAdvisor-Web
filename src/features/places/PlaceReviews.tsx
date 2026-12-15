@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useAuth } from '../../auth/authContext'
 import { useLoginRedirect } from '../../auth/useLoginRedirect'
 import { ApiError, describeApiError } from '../../lib/api/client'
+import { localDate } from '../../lib/localDate'
 import { REVIEW_PAGE_SIZE, createReview, deleteReview, fetchReviews, updateReview, type Review } from '../../lib/api/endpoints'
 import { Button } from '../../ui/controls'
 import { EmptyState, ErrorBanner, Pagination, Skeleton } from '../../ui/feedback'
@@ -204,7 +205,7 @@ function ReviewItem({
       <div className="place-review-head">
         <strong>{review.nickname}</strong>
         <Stars rating={review.rating} />
-        <time dateTime={review.createdAt}>{review.createdAt.slice(0, 10)}</time>
+        <time dateTime={review.createdAt}>{localDate(review.createdAt)}</time>
         {own && <span className="place-review-mine">내 리뷰</span>}
       </div>
       {editing ? (
