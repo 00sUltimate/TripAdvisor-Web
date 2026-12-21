@@ -12,6 +12,8 @@ import { ErrorBanner, Skeleton } from '../ui/feedback'
 import { Modal } from '../ui/Modal'
 import { useToast } from '../ui/useToast'
 
+const displayDay = (date: string | null) => date ? new Intl.DateTimeFormat('ko-KR', { month: 'long', day: 'numeric', weekday: 'long', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`)) : ''
+
 export default function PlanDetailPage() {
   const { planId } = useParams()
   return <PlanDetailView key={planId} planId={parsePlanId(planId)} />
@@ -85,10 +87,11 @@ function PlanBody({ plan, onGone }: { plan: PlanDetail; onGone: (message: string
 
   return (
     <>
+      <Link to="/plans" className="plan-back">← 내 일정</Link>
       <header className="plan-detail-head">
         <div>
           <h1>{plan.title}</h1>
-          <p>{`${plan.startDate} ~ ${plan.endDate}`}</p>
+          <p>{`${plan.startDate.replaceAll('-', '.')} – ${plan.endDate.replaceAll('-', '.')}  ·  장소 ${days.flat().length}곳`}</p>
         </div>
         <div className="plan-detail-actions">
           <Link to={`/plans/${plan.planId}/edit`} className="ui-button ui-button--secondary">
@@ -109,13 +112,14 @@ function PlanBody({ plan, onGone }: { plan: PlanDetail; onGone: (message: string
         <ol className="plan-timeline" aria-label="일차별 일정">
           {days.map((items, i) => (
             <li key={i}>
-              <h2>{`Day ${i + 1}`} <span>{dayDate(plan.startDate, i)}</span></h2>
+              <h2>{`Day ${i + 1}`} <span>{displayDay(dayDate(plan.startDate, i))}</span></h2>
               {items.length === 0 ? (
-                <p className="plan-timeline-empty">이 날은 아직 담은 장소가 없어요.</p>
+                <p className="plan-timeline-empty">아직 담은 장소가 없어요.</p>
               ) : (
                 <ol>
-                  {items.map((item) => (
+                  {items.map((item, index) => (
                     <li key={item.itemId}>
+                      <span className="plan-timeline-number">{index + 1}</span>
                       <Link to={`/places/${item.placeId}`}>{item.title}</Link>
                       {item.lat === null || item.lng === null ? <span className="plan-no-coords">위치 정보 없음</span> : null}
                       {item.memo && <p>{item.memo}</p>}
@@ -131,6 +135,7 @@ function PlanBody({ plan, onGone }: { plan: PlanDetail; onGone: (message: string
       <Modal
         open={confirming}
         title="일정을 삭제할까요?"
+        className="plan-delete-modal"
         onClose={() => setConfirming(false)}
         footer={
           <>

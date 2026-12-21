@@ -25,7 +25,7 @@ export function PlaceSearchPanel({ dayLabel, onAdd }: { dayLabel: string; onAdd:
 
   return (
     <section className="plan-search" aria-labelledby="plan-search-heading">
-      <h2 id="plan-search-heading">관광지 검색해 추가</h2>
+      <h2 id="plan-search-heading" className="sr-only">관광지 검색해 추가</h2>
       <form
         className="plan-search-form"
         role="search"

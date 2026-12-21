@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { describeApiError } from '../lib/api/client'
 import { fetchPlans } from '../lib/api/endpoints'
 import { localDate } from '../lib/localDate'
+import { dayCount } from '../features/plans/planModel'
 import { EmptyState, ErrorBanner, Skeleton } from '../ui/feedback'
 
 const SKELETON_ROWS = 3
@@ -17,9 +18,9 @@ export default function PlansPage() {
   return (
     <div className="plans">
       <header className="plans-head">
-        <h1>내 일정</h1>
+        <div><h1>내 일정</h1><p>여행의 순간들을 나만의 일정으로 정리하세요.</p></div>
         <Link to="/plans/new" className="ui-button ui-button--primary">
-          새 일정 만들기
+          + 새 일정 만들기
         </Link>
       </header>
       {plans.isError && !data ? (
@@ -41,17 +42,22 @@ export default function PlansPage() {
           }
         />
       ) : (
-        <ul className="plans-list">
-          {data.map((plan) => (
-            <li key={plan.planId}>
+        <div className="plans-grid"><ul className="plans-list">
+          {data.map((plan) => {
+            const days = dayCount(plan.startDate, plan.endDate)
+            return <li key={plan.planId}>
               <Link to={`/plans/${plan.planId}`} className="plans-card">
+                <span className="plans-cover">
+                  <span aria-hidden="true">{plan.title.slice(0, 2)}</span>
+                </span>
+                <span className="plans-badge">{days ? `${days}일 여행` : '여행 일정'}</span>
                 <strong>{plan.title}</strong>
-                <span>{`${plan.startDate} ~ ${plan.endDate}`}</span>
-                <span>{`장소 ${plan.placeCount}곳 · ${localDate(plan.createdAt)} 만듦`}</span>
+                <span className="plans-card-meta">{`${plan.startDate.replaceAll('-', '.')} – ${plan.endDate.replaceAll('-', '.')}  ·  장소 ${plan.placeCount}곳`}</span>
+                <span className="sr-only">{`${localDate(plan.createdAt)} 만듦`}</span>
               </Link>
             </li>
-          ))}
-        </ul>
+          })}
+        </ul><div className="plans-create"><h2>새로운 일정을 만들어 보세요</h2><p>여행 날짜와 장소를 선택하고 계획을 완성하세요.</p><Link to="/plans/new" className="ui-button ui-button--secondary">+ 새 일정 만들기</Link></div></div>
       )}
     </div>
   )

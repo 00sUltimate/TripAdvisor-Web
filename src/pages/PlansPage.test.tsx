@@ -129,11 +129,18 @@ afterEach(() => {
 test('목록: 일정 카드 (제목 · 기간 · 장소 수 · 생성일) 를 받은 순서 (최신순) 대로 보이고 상세로 연결한다', async () => {
   stubApi({})
   renderAt('/plans')
-  const cards = await screen.findAllByRole('link', { name: /2027-01-01 ~ 2027-01-03/ })
+  const cards = await screen.findAllByRole('link', { name: /2027\.01\.01 – 2027\.01\.03/ })
   expect(cards.map((c) => c.querySelector('strong')!.textContent)).toEqual(['제주 한 바퀴', '부산 2박 3일'])
-  expect(cards[0]).toHaveTextContent('장소 5곳 · 2026-12-02 만듦')
+  expect(cards.map((c) => c.querySelector('.plans-card-meta')!.textContent)).toEqual([
+    '2027.01.01 – 2027.01.03  ·  장소 5곳',
+    '2027.01.01 – 2027.01.03  ·  장소 2곳',
+  ])
+  expect(cards.map((c) => c.querySelector('.sr-only')!.textContent)).toEqual(['2026-12-02 만듦', '2026-12-01 만듦'])
+  expect(cards.map((c) => c.querySelector('.plans-badge')!.textContent)).toEqual(['3일 여행', '3일 여행'])
   expect(cards[0]).toHaveAttribute('href', '/plans/2')
-  expect(screen.getByRole('link', { name: '새 일정 만들기' })).toHaveAttribute('href', '/plans/new')
+  const create = screen.getAllByRole('link', { name: '+ 새 일정 만들기' })
+  expect(create).toHaveLength(2)
+  create.forEach((a) => expect(a).toHaveAttribute('href', '/plans/new'))
 })
 
 test('목록이 비면 빈 상태와 [첫 일정 만들기] 를 보인다', async () => {
@@ -169,12 +176,14 @@ test('상세: 기간 안의 모든 일차를 타임라인으로 보이고 (빈 �
   expect(await screen.findByRole('heading', { name: '부산 2박 3일', level: 1 })).toBeInTheDocument()
   const timeline = screen.getByRole('list', { name: '일차별 일정' })
   expect(within(timeline).getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
-    'Day 1 2027-01-01',
-    'Day 2 2027-01-02',
-    'Day 3 2027-01-03',
+    'Day 1 1월 1일 금요일',
+    'Day 2 1월 2일 토요일',
+    'Day 3 1월 3일 일요일',
   ])
-  expect(within(timeline).getByText('이 날은 아직 담은 장소가 없어요.')).toBeInTheDocument()
+  expect(within(timeline).getByText('아직 담은 장소가 없어요.')).toBeInTheDocument()
   expect(within(timeline).getByRole('link', { name: '해운대해수욕장' })).toHaveAttribute('href', '/places/10')
+  expect(screen.getByText('2027.01.01 – 2027.01.03 · 장소 4곳')).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: '← 내 일정' })).toHaveAttribute('href', '/plans')
   expect(within(timeline).getByText('오전')).toBeInTheDocument()
   expect(screen.getByRole('link', { name: '수정' })).toHaveAttribute('href', '/plans/5/edit')
   // Day 1 은 좌표 있는 2곳을 잇고, 한 곳뿐인 Day 3 은 선 없이 마커만.
