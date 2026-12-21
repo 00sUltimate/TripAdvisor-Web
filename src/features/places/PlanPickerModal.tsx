@@ -134,6 +134,7 @@ export function PlanPickerModal({ placeId, onClose }: { placeId: number; onClose
   return (
     <Modal
       open
+      className="ui-modal--plan"
       title="일정에 추가"
       onClose={onClose}
       footer={
@@ -150,6 +151,7 @@ export function PlanPickerModal({ placeId, onClose }: { placeId: number; onClose
         )
       }
     >
+      <p className="place-plan-intro">장소를 담을 일정과 일차를 선택하세요.</p>
       {formError && (
         <p className="place-review-form-error place-plan-error" role="alert">
           {formError}

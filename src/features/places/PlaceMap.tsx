@@ -9,11 +9,11 @@ const DEFAULT_LEVEL = 8
 type Pinned = Place & { lat: number; lng: number }
 const hasCoords = (place: Place): place is Pinned => place.lat !== null && place.lng !== null
 
-export function PlaceRating({ place }: { place: Place }) {
+export function PlaceRating({ place, detail = false }: { place: Place; detail?: boolean }) {
   return (
     <span className="explore-rating">
-      {place.avgRating === null ? '평점 없음' : `★${place.avgRating.toFixed(1)}`}{' '}
-      <span aria-hidden="true">({place.reviewCount})</span>
+      {place.avgRating === null ? '평점 없음' : `★ ${place.avgRating.toFixed(1)}`}{' '}
+      <span aria-hidden="true">{detail ? `· 리뷰 ${place.reviewCount}개` : `(${place.reviewCount})`}</span>
       <span className="sr-only">{`, 리뷰 ${place.reviewCount}개`}</span>
     </span>
   )

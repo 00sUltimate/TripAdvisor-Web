@@ -1,7 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { useAuth } from '../../auth/authContext'
-import { useLoginRedirect } from '../../auth/useLoginRedirect'
 import { ApiError, describeApiError } from '../../lib/api/client'
 import { localDate } from '../../lib/localDate'
 import { REVIEW_PAGE_SIZE, createReview, deleteReview, fetchReviews, updateReview, type Review } from '../../lib/api/endpoints'
@@ -18,17 +17,19 @@ const reviewDomId = (reviewId: number) => `review-${reviewId}`
 
 interface ReviewsProps {
   placeId: number
+  avgRating: number | null
+  reviewCount: number
   onUnauthorized: () => void
   onPlaceGone: () => void
 }
 
-export function PlaceReviews({ placeId, onUnauthorized, onPlaceGone }: ReviewsProps) {
+export function PlaceReviews({ placeId, avgRating, reviewCount, onUnauthorized, onPlaceGone }: ReviewsProps) {
   const { status, member } = useAuth()
-  const loginRedirect = useLoginRedirect()
   const queryClient = useQueryClient()
   const toast = useToast()
   const headingRef = useRef<HTMLHeadingElement>(null)
   const [page, setPage] = useState(0) // API 기준, 0부터
+  const [writing, setWriting] = useState(false)
   const reviews = useQuery({
     queryKey: ['reviews', placeId, page],
     queryFn: ({ signal }) => fetchReviews(placeId, page, signal),
@@ -36,6 +37,7 @@ export function PlaceReviews({ placeId, onUnauthorized, onPlaceGone }: ReviewsPr
   })
   const data = reviews.data
   const loading = reviews.isPending || reviews.isPlaceholderData
+  const totalReviews = data?.totalCount ?? reviewCount
   const mine = (r: Review) => member !== null && r.memberId === member.memberId
 
   // 별점 요약 (상세) 과 목록을 함께 새로 받는다.
@@ -85,28 +87,21 @@ export function PlaceReviews({ placeId, onUnauthorized, onPlaceGone }: ReviewsPr
 
   return (
     <section className="place-reviews" aria-labelledby="place-reviews-heading">
-      <h2 id="place-reviews-heading" ref={headingRef} tabIndex={-1}>
-        리뷰
-      </h2>
+      <div className="place-reviews-heading"><div><h2 id="place-reviews-heading" aria-label="리뷰" ref={headingRef} tabIndex={-1}>여행자 리뷰</h2><p>{avgRating === null ? `${totalReviews}개 리뷰` : `${avgRating.toFixed(1)} / 5.0 · ${totalReviews}개 리뷰`}</p></div><Button variant="secondary" onClick={() => status === 'authenticated' ? setWriting(true) : onUnauthorized()}>리뷰 작성</Button></div>
       {status === 'authenticated' ? (
-        <ReviewForm
+        <Modal open={writing} title="리뷰 작성" className="ui-modal--review" onClose={() => setWriting(false)}><p className="place-review-intro">이 장소에 대한 여행 경험을 남겨보세요.</p><ReviewForm
           submitLabel="리뷰 등록"
           save={(input) => createReview(placeId, input)}
           onSaved={() => {
+            setWriting(false)
             toast({ tone: 'success', message: '리뷰를 등록했어요.' })
             setPage(0)
             refresh()
           }}
           onError={handleWriteError}
           onDuplicate={() => refreshThen('showMine')}
-        />
-      ) : status === 'anonymous' ? (
-        <div className="place-review-login">
-          <p>리뷰를 남기려면 로그인해 주세요.</p>
-          <Button variant="secondary" onClick={() => void loginRedirect()}>
-            로그인
-          </Button>
-        </div>
+          onCancel={() => setWriting(false)}
+        /></Modal>
       ) : null}
       <div aria-busy={loading}>
         {reviews.isError && !data ? (

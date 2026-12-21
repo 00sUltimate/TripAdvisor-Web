@@ -3,6 +3,7 @@ import type { RouteObject } from 'react-router-dom'
 import { RequireAdmin, RequireAuth } from '../auth/guards'
 import ExplorePage from '../pages/ExplorePage'
 import LoginPage from '../pages/LoginPage'
+import NotFoundPage from '../pages/NotFoundPage'
 import OpsDashboardPage from '../pages/OpsDashboardPage'
 import OpsDecisionPage from '../pages/OpsDecisionPage'
 import OpsPolicyPage from '../pages/OpsPolicyPage'
@@ -30,7 +31,7 @@ export function appRoutes(designPreview: ReactNode | null): RouteObject[] {
             { path: '/plans/:planId/edit', element: <PlanEditPage /> },
           ],
         },
-        { path: '*', element: <p className="p-6 text-muted">페이지를 찾을 수 없습니다.</p> },
+        { path: '*', element: <NotFoundPage /> },
       ],
     },
     {

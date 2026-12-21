@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../auth/authContext'
 import { useLoginRedirect } from '../auth/useLoginRedirect'
 import { PlaceRating } from '../features/places/PlaceMap'
@@ -8,7 +8,7 @@ import { PlaceMiniMap } from '../features/places/PlaceMiniMap'
 import { PlaceReviews } from '../features/places/PlaceReviews'
 import { PlanPickerModal } from '../features/places/PlanPickerModal'
 import { ApiError, describeApiError } from '../lib/api/client'
-import { fetchPlace } from '../lib/api/endpoints'
+import { CONTENT_TYPES, fetchPlace } from '../lib/api/endpoints'
 import { Button } from '../ui/controls'
 import { ErrorBanner, Skeleton } from '../ui/feedback'
 import { Modal } from '../ui/Modal'
@@ -78,6 +78,7 @@ function PlaceDetail({ rawId }: { rawId: string }) {
         </div>
       ) : (
         <>
+          <Link to="/" className="place-back">← 여행지 탐색</Link>
           <header className="place-hero">
             {data.thumbnailUrl ? (
               <img className="place-hero-image" src={data.thumbnailUrl} alt="" />
@@ -85,12 +86,13 @@ function PlaceDetail({ rawId }: { rawId: string }) {
               <span className="place-hero-image" aria-hidden="true" />
             )}
             <div className="place-hero-body">
+              <span className="place-category">{CONTENT_TYPES.find(([id]) => id === data.contentTypeId)?.[1] ?? '여행지'}</span>
               <h1>{data.title}</h1>
               <p className="place-addr">{data.addr ?? '주소 정보 없음'}</p>
-              <PlaceRating place={data} />
+              <PlaceRating place={data} detail />
               <div>
-                <Button aria-disabled={status === 'loading'} onClick={openPlan}>
-                  일정에 추가
+                <Button aria-label="일정에 추가" aria-disabled={status === 'loading'} onClick={openPlan}>
+                  + 일정에 추가
                 </Button>
               </div>
             </div>
@@ -106,12 +108,13 @@ function PlaceDetail({ rawId }: { rawId: string }) {
           </div>
         </>
       )}
-      {placeId !== null && <PlaceReviews placeId={placeId} onUnauthorized={unauthorized} onPlaceGone={() => setPlaceGone(true)} />}
+      {placeId !== null && <PlaceReviews placeId={placeId} avgRating={data?.avgRating ?? null} reviewCount={data?.reviewCount ?? 0} onUnauthorized={unauthorized} onPlaceGone={() => setPlaceGone(true)} />}
       {dialog === 'plan' && status === 'authenticated' && placeId !== null && (
         <PlanPickerModal placeId={placeId} onClose={() => setDialog(null)} />
       )}
       <Modal
         open={loginOpen}
+        className="ui-modal--login"
         title="로그인이 필요해요"
         onClose={() => setDialog(null)}
         footer={

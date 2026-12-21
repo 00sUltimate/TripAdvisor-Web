@@ -123,9 +123,16 @@ const callsTo = (m: ReturnType<typeof stubApi>, key: string) =>
 const bodyOf = (m: ReturnType<typeof stubApi>, key: string) => JSON.parse(String(callsTo(m, key).at(-1)![1]!.body)) as unknown
 
 const signIn = () => localStorage.setItem('endlesstrip.refreshToken', 'r-0')
-const reviewForm = () => screen.findByRole('button', { name: '리뷰 등록' })
+// 리뷰 작성 폼은 [리뷰 작성] 으로 여는 모달 안에 있다 (세션 복원 전에는 비회원 취급이라 로그인 모달이 열리므로 복원을 기다린다).
+async function openReviewModal(user: ReturnType<typeof userEvent.setup>) {
+  await screen.findByRole('button', { name: '일정에 추가' })
+  await waitFor(() => expect(screen.getByRole('button', { name: '일정에 추가' })).not.toHaveAttribute('aria-disabled', 'true'))
+  await user.click(screen.getByRole('button', { name: '리뷰 작성' }))
+  await screen.findByRole('dialog', { name: '리뷰 작성' })
+  return screen.findByRole('button', { name: '리뷰 등록' })
+}
 async function fillReview(user: ReturnType<typeof userEvent.setup>, stars: number, text: string) {
-  await reviewForm()
+  await openReviewModal(user)
   await user.click(screen.getAllByRole('radio', { name: `${stars}점` })[0])
   await user.type(screen.getAllByRole('textbox', { name: '내용' })[0], text)
 }
@@ -150,16 +157,26 @@ test('초기 상태: 대표 이미지 · 개요 · 주소 · 미니 지도 · �
   expect(document.querySelector('.place-hero-image')).toHaveAttribute('src', 'https://img.test/1.jpg')
   // <br> 은 줄바꿈으로만 바꾸고 HTML 로 그리지 않는다.
   expect(screen.getByRole('region', { name: '소개' }).querySelector('p')!.textContent).toBe('조선의 법궁.\n근정전이 있다.')
-  expect(screen.getByText(/★4\.5/)).toHaveTextContent('★4.5 (2), 리뷰 2개')
+  expect(screen.getByText(/★ 4\.5/)).toHaveTextContent('★ 4.5 · 리뷰 2개')
   expect(screen.getByRole('region', { name: '위치 지도' })).toBeInTheDocument()
   await waitFor(() => expect(kakao.calls).toEqual({ maps: 1, overlays: 1 }))
   const list = within(screen.getByRole('region', { name: '리뷰' }))
   expect(await list.findByText('리뷰 11')).toBeInTheDocument()
   expect(list.getByText('리뷰 12')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: '일정에 추가' })).toBeInTheDocument()
-  // 비회원에게는 폼 대신 로그인 유도, 본인 리뷰 버튼도 없다.
-  expect(list.getByText('리뷰를 남기려면 로그인해 주세요.')).toBeInTheDocument()
+  expect(list.getByText('4.5 / 5.0 · 2개 리뷰')).toBeInTheDocument()
+  // 비회원에게는 본인 리뷰 버튼이 없고, 작성 폼은 모달을 열기 전에는 없다.
   expect(list.queryByRole('button', { name: '수정' })).not.toBeInTheDocument()
+})
+
+test('비회원이 [리뷰 작성] 을 누르면 작성 모달 대신 로그인 유도 모달을 띄운다', async () => {
+  stubApi({})
+  const user = userEvent.setup()
+  renderAt()
+  await user.click(await screen.findByRole('button', { name: '리뷰 작성' }))
+  expect(screen.getByRole('dialog', { name: '로그인이 필요해요' })).toBeInTheDocument()
+  expect(screen.queryByRole('dialog', { name: '리뷰 작성' })).not.toBeInTheDocument()
+  expect(screen.queryByText('리뷰를 남기려면 로그인해 주세요.')).not.toBeInTheDocument()
 })
 
 test('좌표가 없으면 미니 지도를 숨기고, 평점이 없으면 "평점 없음", 리뷰가 없으면 빈 상태를 보인다', async () => {
@@ -212,7 +229,7 @@ test('회원은 별점 · 내용으로 리뷰를 등록하고, 등록 뒤 폼을
   expect(await screen.findByText('리뷰를 등록했어요.')).toBeInTheDocument()
   expect(bodyOf(fetchMock, 'POST /api/v1/places/1/reviews')).toEqual({ rating: 4, content: '궁궐이 넓어요' })
   expect(callsTo(fetchMock, 'POST /api/v1/places/1/reviews')[0][1]!.headers).toMatchObject({ Authorization: 'Bearer a-1' })
-  expect(screen.getAllByRole('textbox', { name: '내용' })[0]).toHaveValue('')
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '리뷰 작성' })).not.toBeInTheDocument())
   await waitFor(() => expect(callsTo(fetchMock, 'GET /api/v1/places/1/reviews')).toHaveLength(2))
   expect(callsTo(fetchMock, 'GET /api/v1/places/1')).toHaveLength(2)
 })
@@ -222,7 +239,7 @@ test('400 ERR_INVALID_INPUT: 별점 · 내용 아래에 형식 안내를 보인�
   const fetchMock = stubApi({ 'POST /api/v1/places/1/reviews': () => problem(400, 'ERR_INVALID_INPUT') })
   const user = userEvent.setup()
   renderAt()
-  await user.click(await reviewForm())
+  await user.click(await openReviewModal(user))
   expect(screen.getByText('별점을 1~5점 중에서 골라 주세요.')).toBeInTheDocument()
   expect(screen.getByText('내용은 1~1000자로 입력해 주세요.')).toBeInTheDocument()
   expect(callsTo(fetchMock, 'POST /api/v1/places/1/reviews')).toHaveLength(0)
@@ -391,7 +408,6 @@ test('삭제를 확인하면 DELETE 를 보내고, 목록에서 빠진 뒤 포�
 
 const plans = [plan(10, '서울 나들이', '2027-01-01', '2027-01-03'), plan(20, '당일치기', '2027-02-01', '2027-02-01')]
 async function openPlanModal(user: ReturnType<typeof userEvent.setup>) {
-  await waitFor(() => expect(screen.queryByText('리뷰를 남기려면 로그인해 주세요.')).not.toBeInTheDocument())
   await user.click(await screen.findByRole('button', { name: '일정에 추가' }))
   return screen.getByRole('dialog', { name: '일정에 추가' })
 }
@@ -542,7 +558,7 @@ test('세션이 바뀐 뒤 받은 401 (로그인 상태 유지) 은 로그인 �
   await fillReview(user, 3, '옛 세션의 응답')
   await user.click(screen.getByRole('button', { name: '리뷰 등록' }))
   expect(await screen.findByText(SESSION_CHANGED)).toBeInTheDocument()
-  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(screen.queryByRole('dialog', { name: '로그인이 필요해요' })).not.toBeInTheDocument()
   expect(screen.getAllByRole('textbox', { name: '내용' })[0]).toHaveValue('옛 세션의 응답')
   expect(screen.getAllByRole('radio', { name: '3점' })[0]).toBeChecked()
 })
