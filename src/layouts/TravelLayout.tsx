@@ -21,5 +21,11 @@ export function TravelLayout({ member, onLogout, children }: { member: Member | 
       </div>
     </header>
     <main>{children}</main>
+    <footer className="travel-footer">
+      <div className="travel-footer-inner">
+        <p className="travel-footer-brand"><strong>Endless Trip</strong><span>다음 여행지를 발견하고 일정으로 이어 보세요.</span></p>
+        <p className="travel-footer-meta"><span>관광 정보 제공 한국관광공사 TourAPI</span><span>지도 Kakao</span><span>© 2026 00sUltimate</span></p>
+      </div>
+    </footer>
   </div>
 }

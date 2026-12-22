@@ -516,8 +516,35 @@ button:disabled {
 
 /* Travel shell and exploration */
 .travel-shell {
+  display: flex;
+  flex-direction: column;
   min-height: 100vh;
   background: var(--color-canvas);
+}
+/* 내용이 짧아도 footer 가 화면 맨 아래에 붙는다. */
+.travel-shell > main { flex: 1; min-width: 0; }
+
+.travel-footer {
+  border-top: 1px solid var(--color-line);
+  background: #fff;
+  color: var(--color-muted);
+  font-size: 13px;
+}
+.travel-footer-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  flex-wrap: wrap;
+  min-height: 64px;
+  padding: 12px 56px;
+}
+.travel-footer p { margin: 0; }
+.travel-footer-brand { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.travel-footer-brand strong { color: var(--color-ink); font-size: 14px; font-weight: 750; }
+.travel-footer-meta { display: flex; gap: 6px 20px; flex-wrap: wrap; }
+@media (max-width: 640px) {
+  .travel-footer-inner { padding: 14px 18px; }
 }
 
 .travel-header {
@@ -815,6 +842,9 @@ button:disabled {
   align-items: start;
   gap: 20px;
   margin-top: 32px;
+  /* 지도 · 결과 패널 공통 높이. 시안 기준 558px 을 최소로 두고, 세로로 긴 화면에서는 footer 까지 스크롤 없이 보이도록
+     남는 높이 (패널 시작 y=375 + 패널 테두리 2 + 아래 패딩 64 + footer 65 = 506) 를 채우되 800px 까지만 늘린다. */
+  --explore-panel-height: clamp(558px, calc(100vh - 506px), 800px);
 }
 /* 시안 2-2: 제목 줄 y=330, 지도 · 결과 패널 y=375 */
 .explore-results-heading { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 100px; margin-bottom: -5px; }
@@ -836,7 +866,7 @@ button:disabled {
 
 .explore-map-canvas,
 .explore-map-fallback {
-  height: 558px;
+  height: var(--explore-panel-height);
   background: #d4e7e4;
 }
 
@@ -919,15 +949,26 @@ button:disabled {
 }
 
 .explore-list {
+  display: flex;
+  flex-direction: column;
   padding: 17px 18px 18px;
-  min-height: 558px;
+  height: var(--explore-panel-height);
 }
 
-.explore-list ul {
-  margin: 0;
+/* 제목 · 페이지네이션은 제자리에 두고 카드 (또는 로딩 스켈레톤) 만 스크롤한다. */
+.explore-list ul,
+.explore-list > [role='status'] {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  margin: 0 0 -4px; /* 마지막 카드 아래 여백이 페이지네이션의 빈 위쪽 패딩과 겹치게 — 카드 3개가 스크롤 없이 들어간다 */
   padding: 0;
   list-style: none;
 }
+
+.explore-list-heading,
+.explore-list .ui-pagination { flex-shrink: 0; }
 
 .explore-place {
   display: grid;
@@ -1005,7 +1046,9 @@ button:disabled {
     grid-template-columns: minmax(0, 1fr);
   }
   .explore-results-heading { gap: 20px; }
-  .explore-list { min-height: 0; }
+  .explore-list { height: auto; }
+  .explore-list ul,
+  .explore-list > [role='status'] { overflow-y: visible; margin-bottom: 0; }
   .explore-map-canvas,
   .explore-map-fallback {
     height: 320px;
