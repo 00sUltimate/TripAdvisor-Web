@@ -125,8 +125,8 @@ test('ADMIN 은 콘솔 셸에서 /ops 대시보드를 보고, 실행 모드는 �
       : fallback(url, init))
   renderAt('/ops')
   expect(await screen.findByRole('heading', { name: 'Agent 운영 현황' })).toBeInTheDocument()
-  expect(screen.getByRole('combobox', { name: '실행 모드' })).toHaveValue('')
-  await vi.waitFor(() => expect(screen.getByRole('combobox', { name: '실행 모드' })).toHaveValue('AUTO'))
+  expect(screen.getByRole('button', { name: '실행 모드 확인 중' })).toHaveAttribute('aria-busy', 'true')
+  expect(await screen.findByRole('button', { name: '실행 모드 AUTO' })).toHaveAttribute('aria-busy', 'false')
 })
 
 function SaveButton() {
@@ -179,7 +179,7 @@ test('/_design 은 개발 모드에서만 등록되고 운영 모드에서는 40
   unmount()
   renderDesign(true)
   expect(screen.queryByText('페이지를 찾을 수 없습니다.')).not.toBeInTheDocument()
-  expect(screen.getByRole('heading', { name: '지도로 여행을 시작하다' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'Endless Trip / Design system' })).toBeInTheDocument()
 })
 
 test('보호 화면에서 세션 중 401 로 세션이 지워지면 /login?redirect=<현재 경로> 로 이동한다', async () => {

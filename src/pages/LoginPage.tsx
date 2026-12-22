@@ -7,6 +7,7 @@ import { ApiError, describeApiError } from '../lib/api/client'
 import { signup } from '../lib/api/endpoints'
 import { Button, TextField } from '../ui/controls'
 import { ErrorBanner } from '../ui/feedback'
+import coast from '../assets/busan-coast.png'
 
 type Tab = 'login' | 'signup'
 type Field = 'email' | 'password' | 'nickname'
@@ -104,20 +105,21 @@ function AuthForm({ tab, prefillEmail, focusOnMount, onRegistered }: { tab: Tab;
   }
 
   return (
-    <form ref={form} onSubmit={(e) => void onSubmit(e)} noValidate className="flex flex-col gap-4">
+    <form ref={form} onSubmit={(e) => void onSubmit(e)} noValidate className="auth-form">
       {prefillEmail && <p role="status" className="rounded-sm bg-info-50 px-3 py-2 text-sm text-info-600">가입이 완료됐어요. 로그인해 주세요.</p>}
       {formError && <ErrorBanner title={formError} />}
-      <TextField name="email" defaultValue={prefillEmail ?? undefined} type="email" label="이메일" autoComplete="email" error={errors.email} onChange={clear('email')} />
+      <TextField name="email" defaultValue={prefillEmail ?? undefined} type="email" label="이메일" placeholder="이메일을 입력하세요" autoComplete="email" error={errors.email} onChange={clear('email')} />
       <TextField
         name="password"
         type="password"
         label="비밀번호"
+        placeholder={isSignup ? '8~64자, 72바이트 이하' : '비밀번호를 입력하세요'}
         autoComplete={isSignup ? 'new-password' : 'current-password'}
         error={errors.password}
         hint={isSignup && !errors.password ? PASSWORD_HINT : undefined}
         onChange={clear('password')}
       />
-      {isSignup && <TextField name="nickname" label="닉네임" autoComplete="nickname" error={errors.nickname} onChange={clear('nickname')} />}
+      {isSignup && <TextField name="nickname" label="닉네임" placeholder="1~30자" autoComplete="nickname" error={errors.nickname} onChange={clear('nickname')} />}
       <Button type="submit" loading={busy}>
         {isSignup ? '회원가입' : '로그인'}
       </Button>
@@ -162,10 +164,12 @@ export default function LoginPage() {
   if (status !== 'anonymous') return null
 
   return (
-    <div className="mx-auto w-full max-w-md px-4 py-8 sm:py-12">
-      <div className="rounded-lg border border-line bg-surface p-5 shadow-soft sm:p-8">
-        <h1 className="mb-5 text-2xl font-bold text-ink">Endless Trip</h1>
-        <div role="tablist" aria-label="로그인 · 회원가입" onKeyDown={onKeyDown} className="mb-6 grid grid-cols-2 border-b border-line">
+    <div className="auth-page">
+      <div className="auth-photo"><img src={coast} alt="" /><div className="auth-photo-copy"><strong>여행의 다음 장을<br />함께 열어보세요.</strong><p>마음에 드는 장소를 저장하고, 나만의 일정을 만들어 보세요.</p></div></div>
+      <div className={`auth-card ${tab === 'signup' ? 'auth-card--signup' : ''}`}>
+        <h1>Endless Trip</h1>
+        <p className="auth-subtitle">{tab === 'signup' ? '새로운 여행을 준비하세요.' : '다시 만나서 반가워요.'}</p>
+        <div role="tablist" aria-label="로그인 · 회원가입" onKeyDown={onKeyDown} className="auth-tabs">
           {TABS.map((t) => (
             <button
               key={t.id}
@@ -176,7 +180,7 @@ export default function LoginPage() {
               aria-controls="auth-panel"
               tabIndex={tab === t.id ? 0 : -1}
               onClick={() => select(t.id)}
-              className={`-mb-px min-h-11 border-b-2 text-sm font-bold ${tab === t.id ? 'border-brand-500 text-brand-700' : 'border-transparent text-muted'}`}
+              className={tab === t.id ? 'is-active' : undefined}
             >
               {t.label}
             </button>

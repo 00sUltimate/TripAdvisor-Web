@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { expiresAt, formatAction, formatChange, formatRemaining, formatRuleValue, nextDecision, observeProgress, parseDecisionId } from './aiopsModel'
+import { decisionActions, expiresAt, formatAction, formatChange, formatRemaining, formatRuleValue, nextDecision, observeProgress, parseDecisionId } from './aiopsModel'
 import type { AiopsEvent, DecisionSummary } from '../../lib/api/aiops'
 
 const T0 = Date.parse('2026-12-24T21:00:00+09:00')
@@ -54,4 +54,14 @@ test('decisionId 형식과 조치 표기', () => {
   expect(formatAction('DB_LOCKDOWN', { level: 3 })).toBe('DB_LOCKDOWN L3')
   expect(formatAction('SCALE_OUT', { desiredCount: 4 })).toBe('SCALE_OUT → 4')
   expect(formatAction(null)).toBe('—')
+})
+
+test('조치 확인 모달 문구는 시안대로이고, 롤백 설명에는 실제 조치 전 값이 들어간다', () => {
+  const [approve, reject] = decisionActions({ status: 'PENDING_APPROVAL', kind: 'ACTION' })
+  expect([approve.title, reject.title]).toEqual(['이 결정을 승인할까요?', '이 결정을 거절할까요?'])
+  expect(decisionActions({ status: 'MANUAL_ACTION_REQUIRED', kind: 'ACTION' })[0].title).toBe('수동 조치를 완료했나요?')
+  const rollback = (before?: Record<string, number> | null) => decisionActions({ status: 'SUCCEEDED', kind: 'ACTION', before })[0]
+  expect(rollback().title).toBe('이 결정을 롤백할까요?')
+  expect(rollback({ desiredCount: 2 }).description).toBe('조치 전 값 (desiredCount: 2) 으로 복원하는 롤백 결정을 생성합니다.')
+  expect(rollback(null).description).toBe('조치 전 값으로 복원하는 롤백 결정을 생성합니다.')
 })

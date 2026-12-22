@@ -8,9 +8,10 @@ type ModalProps = {
   children: ReactNode
   onClose: () => void
   footer?: ReactNode
+  className?: string
 }
 
-export function Modal({ open, title, children, onClose, footer }: ModalProps) {
+export function Modal({ open, title, children, onClose, footer, className = '' }: ModalProps) {
   const titleId = useId()
   const dialogRef = useRef<HTMLDivElement>(null)
   // 인라인 onClose 로 effect 가 재실행돼 포커스가 튀지 않도록 ref 로 최신값만 읽는다.
@@ -70,7 +71,7 @@ export function Modal({ open, title, children, onClose, footer }: ModalProps) {
     >
       <div
         ref={dialogRef}
-        className="ui-modal"
+        className={`ui-modal ${className}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

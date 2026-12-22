@@ -106,13 +106,13 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-const LABELS = ['승인', '거절', '런북 열기', '조치 완료 표시', '롤백'] as const
+const LABELS = ['승인', '거절', '런북 보기', '조치 완료', '롤백'] as const
 const visibleButtons = () => LABELS.filter((name) => screen.queryByRole('button', { name }))
 
 // 명세 S07 3-2 · A08 AC: 상태별로 보이는 조치 버튼.
 test.each<[DecisionStatus, string[]]>([
   ['PENDING_APPROVAL', ['승인', '거절']],
-  ['MANUAL_ACTION_REQUIRED', ['런북 열기', '조치 완료 표시']],
+  ['MANUAL_ACTION_REQUIRED', ['런북 보기', '조치 완료']],
   ['APPROVED', []],
   ['RUNNING', []],
   ['SUCCEEDED', ['롤백']],
@@ -147,14 +147,19 @@ test('상세: 트리거 · AI 진단 · 조치 · 가드레일 · 타임라인 �
   expect(await screen.findByText('ecs:was-api: was_p95_high 1040ms (임계 800ms, warning)')).toBeInTheDocument()
   expect(screen.getByText('WAS_SATURATION (신뢰도 0.82)')).toBeInTheDocument()
   expect(screen.getByText('SCALE_OUT → 4 — WAS 부족')).toBeInTheDocument()
-  expect(screen.getByText('desiredCount 2 → 4')).toBeInTheDocument()
+  // 같은 변경 값이 요약 카드와 판단 근거에 한 번씩 나온다.
+  const summary = document.querySelector<HTMLElement>('.aiops-decision-summary')!
+  expect(within(summary).getByText('변경').nextElementSibling).toHaveTextContent(/^desiredCount 2 → 4$/)
+  const reason = screen.getByRole('region', { name: '판단 근거' })
+  expect(within(reason).getByText('desiredCount 2 → 4')).toBeInTheDocument()
   expect(screen.getByText('⚠ L3 자동 실행 금지 → 수동 권고')).toBeInTheDocument()
   expect(screen.getByText('⚠ NEW_RULE')).toBeInTheDocument()
   expect(screen.getByText('AI 응답 (11.2초)')).toBeInTheDocument()
   expect(screen.getByRole('timer')).toHaveTextContent(/^(29:59|30:00)$/)
   // 그래프와 같은 정보를 요약 문구와 표로도 준다.
   const chart = await screen.findByRole('img', { name: /WAS 응답 p95/ })
-  expect(chart).toHaveAccessibleName('WAS 응답 p95 시작 500ms · 끝 400ms · 최대 1040ms')
+  // 이름은 라벨 · 단위 · 요약 순이다.
+  expect(chart).toHaveAccessibleName('WAS 응답 p95 ms 시작 500ms · 끝 400ms · 최대 1040ms')
   const toggle = screen.getByRole('button', { name: '표로 보기' })
   await user.click(toggle)
   expect(toggle).toHaveAttribute('aria-expanded', 'true')
@@ -173,7 +178,7 @@ test('승인: 확인 모달에서 코멘트와 함께 POST 하고, 성공하면 
   const user = userEvent.setup()
   renderAt(`/ops/decisions/${ID}`)
   await user.click(await screen.findByRole('button', { name: '승인' }))
-  const dialog = screen.getByRole('dialog', { name: '결정을 승인할까요?' })
+  const dialog = screen.getByRole('dialog', { name: '이 결정을 승인할까요?' })
   await user.type(within(dialog).getByLabelText('코멘트 (선택)'), ' 확인함 ')
   await user.click(within(dialog).getByRole('button', { name: '승인' }))
   expect(await screen.findByText('승인했어요. 실행을 시작해요.')).toBeInTheDocument()
@@ -214,7 +219,7 @@ test('취소하면 모달을 연 버튼으로 포커스가 돌아가고 요청�
   renderAt(`/ops/decisions/${ID}`)
   const open = await screen.findByRole('button', { name: '롤백' })
   await user.click(open)
-  await user.click(within(screen.getByRole('dialog', { name: '조치를 롤백할까요?' })).getByRole('button', { name: '취소' }))
+  await user.click(within(screen.getByRole('dialog', { name: '이 결정을 롤백할까요?' })).getByRole('button', { name: '취소' }))
   expect(open).toHaveFocus()
   expect(callsTo(fetchMock, `POST /api/v1/aiops/decisions/${ID}/rollback`)).toHaveLength(0)
 })
@@ -223,8 +228,8 @@ test('조치 중 403: S02 (/) 로 보내고 권한 안내를 띄운다', async (
   stubApi({ ...detailRoute(() => decision('MANUAL_ACTION_REQUIRED')), [`POST /api/v1/aiops/decisions/${ID}/manual-complete`]: () => problem(403, 'ERR_FORBIDDEN') })
   const user = userEvent.setup()
   renderAt(`/ops/decisions/${ID}`)
-  await user.click(await screen.findByRole('button', { name: '조치 완료 표시' }))
-  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '조치 완료 표시' }))
+  await user.click(await screen.findByRole('button', { name: '조치 완료' }))
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '조치 완료' }))
   await waitFor(() => expect(where()).toBe('/'))
   expect(await screen.findByText('권한이 없는 화면이에요.')).toBeInTheDocument()
 })
@@ -438,7 +443,7 @@ test('롤백 202 뒤: 원 결정이 ROLLED_BACK 이 될 때까지 롤백 진행 
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
   renderAt(`/ops/decisions/${ID}`)
   await user.click(await screen.findByRole('button', { name: '롤백' }))
-  await user.click(within(screen.getByRole('dialog', { name: '조치를 롤백할까요?' })).getByRole('button', { name: '롤백' }))
+  await user.click(within(screen.getByRole('dialog', { name: '이 결정을 롤백할까요?' })).getByRole('button', { name: '롤백' }))
   expect(await screen.findByText(/롤백 진행 중/)).toBeInTheDocument()
   expect(screen.getByRole('link', { name: RB })).toHaveAttribute('href', `/ops/decisions/${RB}`)
   expect(screen.queryByRole('button', { name: '롤백' })).not.toBeInTheDocument()

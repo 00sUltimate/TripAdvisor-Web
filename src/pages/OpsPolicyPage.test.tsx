@@ -95,7 +95,8 @@ test('조회: 활성 정책 값 · 단위 · 실행 모드 · 버전 목록을 �
   stubApi({})
   renderAt()
   expect(await screen.findByRole('heading', { name: '활성 정책 v7' })).toBeInTheDocument()
-  expect(screen.getByText(/^작성자 #1 · /)).toHaveTextContent('실행 모드 SUPERVISED')
+  expect(screen.getByText(/^작성자 #1 · /)).not.toHaveTextContent('실행 모드')
+  expect(screen.getByText('실행 모드 SUPERVISED · 실행 모드는 상단 헤더에서 바꿔요')).toBeInTheDocument()
   expect(cpuThreshold()).toHaveValue('0.7')
   expect(screen.getByText('= 70%')).toBeInTheDocument()
   expect(screen.getByLabelText('확대 후 쿨다운 (초)')).toHaveValue('300')
@@ -104,8 +105,9 @@ test('조회: 활성 정책 값 · 단위 · 실행 모드 · 버전 목록을 �
   expect(saveButton()).toHaveAttribute('aria-disabled', 'true')
   expect(await screen.findByRole('button', { name: 'v6 활성화' })).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'v7 활성화' })).not.toBeInTheDocument()
-  // 실행 모드는 헤더의 선택 상자 하나뿐이다 — 이 화면은 바꾸지 않는다.
-  expect(screen.getAllByRole('combobox', { name: '실행 모드' })).toHaveLength(1)
+  // 실행 모드는 헤더의 버튼 하나뿐이다 — 이 화면은 바꾸지 않는다.
+  expect(screen.getAllByRole('button', { name: /^실행 모드 / })).toHaveLength(1)
+  expect(screen.queryByRole('combobox', { name: '실행 모드' })).not.toBeInTheDocument()
 })
 
 test('저장: 바뀐 항목만 비교 모달에 보이고, [새 버전으로 저장] 하면 모르는 필드를 보존한 정책 전체를 PUT 하고 새 활성 버전으로 다시 연다', async () => {
@@ -123,7 +125,7 @@ test('저장: 바뀐 항목만 비교 모달에 보이고, [새 버전으로 저
   expect(screen.getByText('편집 중 · 바꾼 항목 1개')).toBeInTheDocument()
   await user.click(saveButton())
 
-  const dialog = await screen.findByRole('dialog', { name: '변경 내용을 확인해 주세요' })
+  const dialog = await screen.findByRole('dialog', { name: '정책 변경 비교' })
   const rows = within(dialog).getAllByRole('row').slice(1)
   expect(rows.map((r) => within(r).getAllByRole('cell').map((c) => c.textContent))).toEqual([['targets › ecs:was-api › rules › cpu_high › threshold', '0.7', '0.75']])
   expect(within(dialog).queryByText(/활성 버전이 v/)).not.toBeInTheDocument()
@@ -274,14 +276,14 @@ test('이전 버전 활성화: 버전 · 작성자 · 시각과 편집 중 경�
   await edit(user, await screen.findByLabelText('최대 태스크 (개)'), '5')
   const open = screen.getByRole('button', { name: 'v6 활성화' })
   await user.click(open)
-  const dialog = screen.getByRole('dialog', { name: '정책 v6 을 활성화할까요?' })
-  expect(dialog).toHaveTextContent(/작성자 #2 · 2026-12-18 \d\d:30:00 에 만든 버전이에요\..*편집 중인 내용은 사라져요\./)
+  const dialog = screen.getByRole('dialog', { name: '이전 정책 활성화' })
+  expect(dialog).toHaveTextContent('v6 정책을 다시 활성화합니다. 현재 적용 중인 정책 (v7) 과 다른 설정이 반영됩니다. 편집 중인 내용은 사라져요.')
   await user.click(within(dialog).getByRole('button', { name: '취소' }))
   expect(open).toHaveFocus()
   expect(callsTo(fetchMock, 'POST /api/v1/aiops/policies/6/activate')).toHaveLength(0)
 
   await user.click(open)
-  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '활성화' }))
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'v6 활성화' }))
   expect(await screen.findByText('정책 v6 을 활성화했어요.')).toBeInTheDocument()
   expect(await screen.findByRole('heading', { name: '활성 정책 v6' })).toBeInTheDocument()
   expect(screen.getByText(/^작성자 #2 · /)).toBeInTheDocument()
@@ -456,8 +458,8 @@ test('편집하지 않았으면 활성화 모달에 편집 경고가 없다', as
   const user = userEvent.setup()
   renderAt()
   await user.click(await screen.findByRole('button', { name: 'v6 활성화' }))
-  const dialog = screen.getByRole('dialog', { name: '정책 v6 을 활성화할까요?' })
-  expect(dialog).toHaveTextContent('활성화하면 Agent 가 바로 이 버전으로 판정해요.')
+  const dialog = screen.getByRole('dialog', { name: '이전 정책 활성화' })
+  expect(dialog).toHaveTextContent('v6 정책을 다시 활성화합니다. 현재 적용 중인 정책 (v7) 과 다른 설정이 반영됩니다.')
   expect(dialog).not.toHaveTextContent('편집 중인 내용은 사라져요.')
 })
 

@@ -22,11 +22,9 @@ test('TravelLayout은 로그아웃 콜백을 호출한다', async () => {
   expect(onLogout).toHaveBeenCalledOnce()
 })
 
-test('OpsLayout은 실행 모드 변경을 props로 전달한다', async () => {
-  const onModeChange = vi.fn()
-  render(<MemoryRouter><OpsLayout member={member} mode="DRY_RUN" onModeChange={onModeChange}>내용</OpsLayout></MemoryRouter>)
-  await userEvent.selectOptions(screen.getByRole('combobox', { name: '실행 모드' }), 'AUTO')
-  expect(onModeChange).toHaveBeenCalledWith('AUTO')
+test('OpsLayout은 modeControl 을 헤더에 놓고 정책 설정 링크를 보인다', () => {
+  render(<MemoryRouter><OpsLayout member={member} connection={<span>연결</span>} modeControl={<button type="button">모드</button>}>내용</OpsLayout></MemoryRouter>)
+  expect(screen.getByRole('navigation', { name: '운영 메뉴' })).toContainElement(screen.getByRole('button', { name: '모드' }))
   expect(screen.getByRole('link', { name: '정책 설정' })).toHaveAttribute('href', '/ops/policies')
 })
 

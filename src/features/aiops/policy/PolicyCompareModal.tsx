@@ -63,7 +63,8 @@ export function PolicyCompareModal({ baseVersion, latestVersion, changes, warnin
   return (
     <Modal
       open
-      title="변경 내용을 확인해 주세요"
+      title="정책 변경 비교"
+      className="policy-compare-modal"
       onClose={dismiss}
       footer={
         <>

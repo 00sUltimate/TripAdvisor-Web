@@ -54,21 +54,27 @@ export interface ActionSpec {
   done: string
 }
 
-const APPROVE: ActionSpec = { command: 'approve', label: '승인', title: '결정을 승인할까요?', description: '승인하면 Agent 가 가드레일과 현재 상태를 다시 확인한 뒤 바로 실행해요.', variant: 'primary', done: '승인했어요. 실행을 시작해요.' }
-const REJECT: ActionSpec = { command: 'reject', label: '거절', title: '결정을 거절할까요?', description: '거절하면 이 조치는 실행되지 않고 결정이 종결돼요.', variant: 'secondary', done: '결정을 거절했어요.' }
-const MANUAL_DONE: ActionSpec = { command: 'manual-complete', label: '조치 완료 표시', title: '수동 조치를 완료로 표시할까요?', description: '런북대로 PAUSE · RESUME 을 마친 뒤에 표시해 주세요. 결정이 MANUAL_DONE 으로 닫혀요.', variant: 'primary', done: '수동 조치를 완료로 표시했어요.' }
-const ROLLBACK: ActionSpec = { command: 'rollback', label: '롤백', title: '조치를 롤백할까요?', description: '현재 값이 조치 후 값과 같을 때만 조치 전 값으로 되돌려요. 롤백도 새 결정으로 기록돼요.', variant: 'danger', done: '롤백을 시작했어요.' }
+const APPROVE: ActionSpec = { command: 'approve', label: '승인', title: '이 결정을 승인할까요?', description: '이 조치의 실행을 승인합니다. Agent가 실행 후 상태를 검증합니다.', variant: 'primary', done: '승인했어요. 실행을 시작해요.' }
+const REJECT: ActionSpec = { command: 'reject', label: '거절', title: '이 결정을 거절할까요?', description: '이 조치의 실행을 거절합니다. 운영 이력에 사유가 기록됩니다.', variant: 'secondary', done: '결정을 거절했어요.' }
+const MANUAL_DONE: ActionSpec = { command: 'manual-complete', label: '조치 완료 표시', title: '수동 조치를 완료했나요?', description: '런북에 따른 조치를 확인한 뒤 완료 처리합니다. Agent는 상태를 평가하고 해제 결정을 제안합니다.', variant: 'primary', done: '수동 조치를 완료로 표시했어요.' }
+// 시안 문구의 '조치 전 값' 에는 실제 before 값을 끼운다. 값이 없으면 값 없이 같은 문장을 쓴다.
+const rollbackSpec = (before: ActionValues | null | undefined): ActionSpec => {
+  const entries = Object.entries(before ?? {})
+  // 조사가 값에 붙으면 받침에 따라 틀리므로 닫는 괄호 뒤에 붙인다.
+  const target = entries.length > 0 ? `조치 전 값 (${entries.map(([k, v]) => `${k}: ${v}`).join(', ')}) 으로` : '조치 전 값으로'
+  return { command: 'rollback', label: '롤백', title: '이 결정을 롤백할까요?', description: `${target} 복원하는 롤백 결정을 생성합니다.`, variant: 'danger', done: '롤백을 시작했어요.' }
+}
 
 // 상태별 버튼 (명세 S07 3-2, A08 AC). 승인 대기는 [승인] [거절], 수동 조치는 승인 없이 [조치 완료 표시] (런북은 따로),
 // 성공한 조치는 [롤백]. 롤백 결정을 다시 롤백하는 경로는 명세에 없어 보이지 않는다. 그 밖 (진행 중 · 종결) 은 버튼이 없다.
-export function decisionActions(decision: { status: string; kind: string }): ActionSpec[] {
+export function decisionActions(decision: { status: string; kind: string; before?: ActionValues | null }): ActionSpec[] {
   switch (decision.status) {
     case 'PENDING_APPROVAL':
       return [APPROVE, REJECT]
     case 'MANUAL_ACTION_REQUIRED':
       return [MANUAL_DONE]
     case 'SUCCEEDED':
-      return decision.kind === 'ACTION' ? [ROLLBACK] : []
+      return decision.kind === 'ACTION' ? [rollbackSpec(decision.before)] : []
     default:
       return []
   }

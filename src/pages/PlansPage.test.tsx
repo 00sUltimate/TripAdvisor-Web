@@ -129,11 +129,48 @@ afterEach(() => {
 test('목록: 일정 카드 (제목 · 기간 · 장소 수 · 생성일) 를 받은 순서 (최신순) 대로 보이고 상세로 연결한다', async () => {
   stubApi({})
   renderAt('/plans')
-  const cards = await screen.findAllByRole('link', { name: /2027-01-01 ~ 2027-01-03/ })
+  const cards = await screen.findAllByRole('link', { name: /2027\.01\.01 – 2027\.01\.03/ })
   expect(cards.map((c) => c.querySelector('strong')!.textContent)).toEqual(['제주 한 바퀴', '부산 2박 3일'])
-  expect(cards[0]).toHaveTextContent('장소 5곳 · 2026-12-02 만듦')
+  expect(cards.map((c) => c.querySelector('.plans-card-meta')!.textContent)).toEqual([
+    '2027.01.01 – 2027.01.03  ·  장소 5곳',
+    '2027.01.01 – 2027.01.03  ·  장소 2곳',
+  ])
+  expect(cards.map((c) => c.querySelector('.sr-only')!.textContent)).toEqual(['2026-12-02 만듦', '2026-12-01 만듦'])
+  expect(cards.map((c) => c.querySelector('.plans-badge')!.textContent)).toEqual(['3일 여행', '3일 여행'])
   expect(cards[0]).toHaveAttribute('href', '/plans/2')
-  expect(screen.getByRole('link', { name: '새 일정 만들기' })).toHaveAttribute('href', '/plans/new')
+  const create = screen.getAllByRole('link', { name: '+ 새 일정 만들기' })
+  expect(create).toHaveLength(2)
+  create.forEach((a) => expect(a).toHaveAttribute('href', '/plans/new'))
+})
+
+
+test('목록: 첫 장소의 대표 사진을 커버로 쓰고, 장소 없음 · 사진 없음 · 조회 실패는 글자 커버로 대신한다', async () => {
+  const placeDetail = (placeId: number, thumbnailUrl: string | null) => ({
+    placeId, contentTypeId: 12, title: '장소', addr: null, lat: null, lng: null, thumbnailUrl, avgRating: null, reviewCount: 0,
+    overview: null, sigunguCode: 1, syncedAt: '2026-12-01T04:00:00+09:00',
+  })
+  const planWith = (planId: number, placeId: number) => ({ ...detail, planId, days: [{ dayNo: 1, items: [{ ...detail.days[0].items[0], placeId }] }] })
+  const fetchMock = stubApi({
+    'GET /api/v1/plans': () => json(200, { items: [summary(4, '실패 일정'), summary(3, '사진 없는 일정'), summary(2, '빈 일정', 0), summary(1, '사진 일정')] }),
+    'GET /api/v1/plans/1': () => json(200, planWith(1, 11)),
+    'GET /api/v1/places/11': () => json(200, placeDetail(11, '/__fixture/busan-coast.png')),
+    'GET /api/v1/plans/3': () => json(200, planWith(3, 13)),
+    'GET /api/v1/places/13': () => json(200, placeDetail(13, null)),
+    'GET /api/v1/plans/4': () => problem(500, 'ERR_INTERNAL'),
+  })
+  renderAt('/plans')
+  const card = async (title: string) => (await screen.findByText(title)).closest('a')!
+  const photoCard = await card('사진 일정')
+  await waitFor(() => expect(photoCard.querySelector('.plans-cover--photo img')).toHaveAttribute('src', '/__fixture/busan-coast.png'))
+  expect(photoCard.querySelector('img')).toHaveAttribute('alt', '')
+  for (const title of ['사진 없는 일정', '빈 일정', '실패 일정']) {
+    const c = await card(title)
+    expect(c.querySelector('.plans-cover--photo')).toBeNull()
+    expect(c.querySelector('.plans-cover')).toHaveTextContent(title.slice(0, 1))
+  }
+  await waitFor(() => expect(callsTo(fetchMock, 'GET /api/v1/plans/4')).toHaveLength(1))
+  expect(callsTo(fetchMock, 'GET /api/v1/plans/2')).toHaveLength(0) // 장소 0곳이면 상세를 받지 않는다
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
 
 test('목록이 비면 빈 상태와 [첫 일정 만들기] 를 보인다', async () => {
@@ -169,12 +206,14 @@ test('상세: 기간 안의 모든 일차를 타임라인으로 보이고 (빈 �
   expect(await screen.findByRole('heading', { name: '부산 2박 3일', level: 1 })).toBeInTheDocument()
   const timeline = screen.getByRole('list', { name: '일차별 일정' })
   expect(within(timeline).getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
-    'Day 1 2027-01-01',
-    'Day 2 2027-01-02',
-    'Day 3 2027-01-03',
+    'Day 1 1월 1일 금요일',
+    'Day 2 1월 2일 토요일',
+    'Day 3 1월 3일 일요일',
   ])
-  expect(within(timeline).getByText('이 날은 아직 담은 장소가 없어요.')).toBeInTheDocument()
+  expect(within(timeline).getByText('아직 담은 장소가 없어요.')).toBeInTheDocument()
   expect(within(timeline).getByRole('link', { name: '해운대해수욕장' })).toHaveAttribute('href', '/places/10')
+  expect(screen.getByText('2027.01.01 – 2027.01.03 · 장소 4곳')).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: '← 내 일정' })).toHaveAttribute('href', '/plans')
   expect(within(timeline).getByText('오전')).toBeInTheDocument()
   expect(screen.getByRole('link', { name: '수정' })).toHaveAttribute('href', '/plans/5/edit')
   // Day 1 은 좌표 있는 2곳을 잇고, 한 곳뿐인 Day 3 은 선 없이 마커만.

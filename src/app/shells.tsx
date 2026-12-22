@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/authContext'
+import { ConnectionStatus } from '../features/aiops/ConnectionStatus'
 import { ModeControl } from '../features/aiops/ModeControl'
 import { OpsLayout } from '../layouts/OpsLayout'
 import { TravelLayout } from '../layouts/TravelLayout'
@@ -49,7 +50,7 @@ export function TravelShell() {
 export function OpsShell() {
   const { member } = useAuth()
   return (
-    <OpsLayout member={member} modeControl={<ModeControl />}>
+    <OpsLayout member={member} connection={<ConnectionStatus />} modeControl={<ModeControl />}>
       <Outlet />
     </OpsLayout>
   )

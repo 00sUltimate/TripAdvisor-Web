@@ -43,6 +43,9 @@ export default function OpsDecisionPage() {
   return <DecisionPage key={decisionId} decisionId={parseDecisionId(decisionId)} />
 }
 
+
+// 시안의 버튼 이름 ('조치 완료 표시' → '조치 완료'). 모델의 문구는 그대로 둔다.
+const shortLabel = (spec: ActionSpec) => (spec.command === 'manual-complete' ? '조치 완료' : spec.label)
 function DecisionPage({ decisionId }: { decisionId: string | null }) {
   const navigate = useNavigate()
   const toast = useToast()
@@ -69,7 +72,7 @@ function DecisionPage({ decisionId }: { decisionId: string | null }) {
     <div className="aiops-page">
       <p>
         <Link to="/ops" className="aiops-back">
-          ← 대시보드
+          ← 운영 현황
         </Link>
       </p>
       {decision.isError && !data ? (
@@ -148,9 +151,16 @@ function DecisionView({ decisionId, decision, refresh }: { decisionId: string; d
 
   return (
     <>
-      <header className="aiops-decision-head">
+      <div className="aiops-decision-intro"><header className="aiops-decision-head">
         <h1 ref={headingRef} tabIndex={-1}>{`결정 #${decisionId}`}</h1>
-        <StatusBadge status={status} />
+      </header>
+      <div className="aiops-decision-meta"><StatusBadge status={status} raw />
+      <p className="aiops-meta">
+        {decision.kind === 'ROLLBACK' && decision.rollbackOf ? (
+          <>롤백 결정 · 원 결정 <Link to={`/ops/decisions/${decision.rollbackOf}`}>{decision.rollbackOf}</Link> · </>
+        ) : null}
+        {`${decision.aiOutput?.target ?? '대상 확인 불가'} · 정책 v${decision.policyVersion} · ${decision.mode} · ${decision.decidedBy === 'AI' ? 'AI 판단' : '기본 정책 판단'}`}
+      </p>
         {remaining !== null && (
           // 매초 바뀌는 값이라 낭독하지 않는다 (role=timer 는 aria-live=off). 만료 시각은 고정 문구로 함께 둔다.
           <p className="aiops-countdown">
@@ -158,32 +168,30 @@ function DecisionView({ decisionId, decision, refresh }: { decisionId: string; d
             <span className="sr-only">{` (${localTime(new Date(until!))} 만료)`}</span>
           </p>
         )}
-      </header>
-      <p className="aiops-meta">
-        {decision.kind === 'ROLLBACK' && decision.rollbackOf ? (
-          <>
-            롤백 결정 · 원 결정 <Link to={`/ops/decisions/${decision.rollbackOf}`}>{decision.rollbackOf}</Link> ·{' '}
-          </>
-        ) : (
-          `${decision.decidedBy === 'AI' ? 'AI 판단' : '기본 정책 판단'} · `
-        )}
-        {`결정 시점 모드 ${decision.mode} · 정책 v${decision.policyVersion}`}
-      </p>
+      </div>
 
       {(actions.length > 0 || status === 'MANUAL_ACTION_REQUIRED') && (
         <div className="aiops-actions">
           {status === 'MANUAL_ACTION_REQUIRED' && (
             <Button variant="secondary" onClick={() => setRunbook(true)}>
-              런북 열기
+              런북 보기
             </Button>
           )}
-          {actions.map((spec) => (
-            <Button key={spec.command} variant={spec.variant} onClick={() => setConfirming(spec)}>
-              {spec.label}
+          {[...actions].sort((a, b) => Number(a.variant === 'primary') - Number(b.variant === 'primary')).map((spec) => (
+            // 시안: 머리의 롤백은 보조 버튼이고, 위험 색은 확인 모달의 실행 버튼에만 쓴다.
+            <Button key={spec.command} variant={spec.command === 'rollback' ? 'secondary' : spec.variant} onClick={() => setConfirming(spec)}>
+              {shortLabel(spec)}
             </Button>
           ))}
         </div>
       )}
+      </div>
+      <dl className="aiops-decision-summary">
+        <div><dt>AI 진단</dt><dd>{decision.aiOutput?.diagnosis ?? '—'}</dd></div>
+        <div><dt>조치</dt><dd title={decision.kind !== 'ROLLBACK' && decision.aiOutput ? formatAction(decision.aiOutput.action, decision.aiOutput.params) : undefined}>{decision.kind === 'ROLLBACK' ? '롤백' : decision.aiOutput ? formatAction(decision.aiOutput.action, decision.aiOutput.params) : '—'}</dd></div>
+        <div><dt>변경</dt><dd title={formatChange(decision.before, decision.after)}>{formatChange(decision.before, decision.after)}</dd></div>
+        <div><dt>신뢰도</dt><dd>{decision.aiOutput?.confidence.toFixed(2) ?? '—'}</dd></div>
+      </dl>
       {running && (
         <div className="aiops-progress">
           <span id="aiops-progress-label">{`관찰 구간 (2분 안정화 + 5분) ${observeProgress(decision, now)}%`}</span>
@@ -203,12 +211,12 @@ function DecisionView({ decisionId, decision, refresh }: { decisionId: string; d
         </div>
       )}
 
-      <Reasoning decision={decision} />
+      <div className="aiops-evidence-grid"><Reasoning decision={decision} />
       <section className="aiops-card" aria-labelledby="aiops-timeline-title">
         <h2 id="aiops-timeline-title">실행 · 검증 타임라인</h2>
         <ol className="aiops-timeline">
           {decision.timeline.map((s, i) => (
-            <li key={`${s.step}-${i}`}>
+            <li key={`${s.step}-${i}`} className={s.step === 'MANUAL_ACTION_REQUIRED' ? 'is-critical' : ''}>
               <time dateTime={s.at}>{localTime(s.at)}</time>
               <span>
                 {STEP_LABELS[s.step] ?? s.step}
@@ -218,15 +226,16 @@ function DecisionView({ decisionId, decision, refresh }: { decisionId: string; d
           ))}
         </ol>
       </section>
+      </div>
       <Metrics decisionId={decisionId} status={status} live={running} markerMs={decidedAt(decision)} />
       <section className="aiops-card" aria-labelledby="aiops-raw-title">
         <h2 id="aiops-raw-title">AI 입력 · 출력 원문</h2>
-        <details>
-          <summary>AI 입력 원문 보기</summary>
+        <details open>
+          <summary><span>INPUT</span><span className="sr-only"> — AI 입력 원문</span></summary>
           <pre className="aiops-raw">{json(decision.aiInput)}</pre>
         </details>
-        <details>
-          <summary>AI 출력 원문 보기</summary>
+        <details open>
+          <summary><span>OUTPUT</span><span className="sr-only"> — AI 출력 원문</span></summary>
           <pre className="aiops-raw">{json(decision.aiOutput)}</pre>
         </details>
       </section>
@@ -235,7 +244,7 @@ function DecisionView({ decisionId, decision, refresh }: { decisionId: string; d
         <ConfirmActionModal
           title={confirming.title}
           description={confirming.description}
-          confirmLabel={confirming.label}
+          confirmLabel={shortLabel(confirming)}
           variant={confirming.variant}
           withComment
           successMessage={confirming.done}
@@ -288,7 +297,7 @@ function Reasoning({ decision }: { decision: Decision }) {
         <dt>가드레일</dt>
         <dd>
           {passed ? (
-            '✔ 통과'
+            <span className="aiops-guardrail-pass">✔ 통과</span>
           ) : (
             <ul className="aiops-violations">
               {violations.map((v) => (

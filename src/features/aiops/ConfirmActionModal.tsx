@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useId, useRef, useState } from 'react'
+import { useId, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ApiError, describeApiError } from '../../lib/api/client'
 import { Button } from '../../ui/controls'
@@ -10,7 +10,7 @@ import { isForbidden, useForbidden } from './useForbidden'
 
 interface Props {
   title: string
-  description: string
+  description: ReactNode
   confirmLabel: string
   variant: 'primary' | 'secondary' | 'danger'
   withComment: boolean
@@ -72,6 +72,7 @@ export function ConfirmActionModal({ title, description, confirmLabel, variant, 
     <Modal
       open
       title={title}
+      className="aiops-confirm-modal"
       onClose={dismiss}
       footer={
         <>
@@ -104,7 +105,7 @@ export function ConfirmActionModal({ title, description, confirmLabel, variant, 
       {withComment && (
         <div className="ui-field">
           <label htmlFor={commentId}>코멘트 (선택)</label>
-          <textarea id={commentId} className="aiops-comment" rows={3} value={comment} onChange={(event) => setComment(event.target.value)} />
+          <textarea id={commentId} className="aiops-comment" rows={1} placeholder="조치 내용 또는 사유를 입력하세요" value={comment} onChange={(event) => setComment(event.target.value)} />
         </div>
       )}
     </Modal>

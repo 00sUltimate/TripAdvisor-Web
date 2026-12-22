@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../auth/authContext'
 import { SESSION_CHANGED } from '../features/places/ReviewForm'
 import { PlaceSearchPanel } from '../features/plans/PlaceSearchPanel'
@@ -279,11 +279,15 @@ function PlanEditor({ planId, base }: { planId: number | null; base: () => PlanD
 
   return (
     <div className="plan-edit">
-      <h1 className="plan-edit-title">{planId === null ? '새 일정' : '일정 편집'}</h1>
-      <form className="plan-edit-head" onSubmit={submit} noValidate>
+      <Link to="/plans" className="plan-back">← 내 일정</Link>
+      <div className="plan-edit-top"><div><h1 className="plan-edit-title">{planId === null ? '새 일정' : '일정 편집'}</h1><p>일정 기간을 설정하고 일차별 장소를 관리하세요.</p></div>
+        <Button type="submit" form="plan-editor-form" aria-disabled={save.isPending} aria-busy={save.isPending}>저장</Button>
+      </div>
+      <form id="plan-editor-form" className="plan-edit-head" onSubmit={submit} noValidate>
         <TextField
           ref={titleRef}
           label="일정 제목"
+          placeholder="여행 일정 이름"
           value={draft.title}
           error={titleError}
           onChange={(e) => {
@@ -299,10 +303,6 @@ function PlanEditor({ planId, base }: { planId: number | null; base: () => PlanD
           onChange={(e) => update({ ...draft, startDate: e.target.value })}
         />
         <TextField ref={endRef} label="종료일" type="date" value={draft.endDate} error={errors.period} onChange={(e) => update({ ...draft, endDate: e.target.value })} />
-        {/* disabled 로 하면 누른 직후 포커스가 사라진다 — aria-disabled 로 막고 중복 제출은 submit 에서 무시한다. */}
-        <Button type="submit" aria-disabled={save.isPending} aria-busy={save.isPending}>
-          저장
-        </Button>
       </form>
       {restored && (
         <div className="plan-edit-notice" role="status">
@@ -338,7 +338,7 @@ function PlanEditor({ planId, base }: { planId: number | null; base: () => PlanD
                   onDrop={(e) => dropAt(e, { day: i, index: draft.days[i].length })}
                 >
                   <strong>{`Day ${i + 1}`}</strong>
-                  <span>{date ?? ''}</span>
+                  <span>{date ? ` · ${date.slice(5).replace('-', '.')}` : ''}</span>
                   {errors.days[i] && (
                     <span className="plan-day-tab-mark">
                       <span aria-hidden="true">!</span>
@@ -350,7 +350,7 @@ function PlanEditor({ planId, base }: { planId: number | null; base: () => PlanD
             })}
           </div>
           <h2 ref={dayHeadingRef} tabIndex={-1} data-focus="day-heading" className="plan-day-heading">
-            {dayLabel} <span>{dayDate(draft.startDate, day) ?? ''}</span>
+            {dayLabel} <span>{dayDate(draft.startDate, day) ? new Intl.DateTimeFormat('ko-KR', { month: 'long', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${dayDate(draft.startDate, day)}T00:00:00Z`)) : ''}</span>
           </h2>
           {errors.days[day] && (
             <p className="explore-filter-warning plan-day-warning" role="alert">
@@ -358,7 +358,7 @@ function PlanEditor({ planId, base }: { planId: number | null; base: () => PlanD
             </p>
           )}
           {items.length === 0 ? (
-            <p className="plan-day-empty">아직 담은 장소가 없어요. 아래에서 검색해 추가해 주세요.</p>
+            <div className="plan-day-empty"><strong>아직 담은 장소가 없어요.</strong><span>아래에서 장소를 검색해 추가해 주세요.</span></div>
           ) : (
             <ol className="plan-items" aria-label={`${dayLabel} 장소 목록`}>
               {items.map((item, i) => (

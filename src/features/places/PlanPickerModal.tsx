@@ -134,10 +134,11 @@ export function PlanPickerModal({ placeId, onClose }: { placeId: number; onClose
   return (
     <Modal
       open
+      className="ui-modal--plan"
       title="일정에 추가"
       onClose={onClose}
       footer={
-        plan && (
+        plan ? (
           <>
             <Button variant="secondary" onClick={onClose}>
               취소
@@ -147,9 +148,15 @@ export function PlanPickerModal({ placeId, onClose }: { placeId: number; onClose
               추가
             </Button>
           </>
+        ) : (
+          // 헤더의 X 는 시각적으로 숨겨져 있어 불러오는 중 · 실패 · 일정 없음에도 보이는 닫기 수단이 필요하다.
+          <Button variant="secondary" onClick={onClose}>
+            닫기
+          </Button>
         )
       }
     >
+      <p className="place-plan-intro">장소를 담을 일정과 일차를 선택하세요.</p>
       {formError && (
         <p className="place-review-form-error place-plan-error" role="alert">
           {formError}
