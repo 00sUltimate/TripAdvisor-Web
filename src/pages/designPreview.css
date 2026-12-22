@@ -1,6 +1,5 @@
 /* Shared preview */
 .design-page { background: white; }
-.design-page [hidden] { display: none !important; }
 .design-system { max-width: 1440px; min-height: 1000px; margin: auto; padding: 56px; color: #172e2d; }
 .design-system h1, .design-system h2, .design-system p { margin: 0; }
 .design-system h1 { font-size: 42px; line-height: 1.35; letter-spacing: 0; font-weight: 800; white-space: pre-wrap; }

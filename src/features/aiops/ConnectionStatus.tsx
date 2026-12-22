@@ -6,5 +6,5 @@ export function ConnectionStatus() {
   const status = useQuery(statusQuery)
   const failed = !status.data && status.isError
   const text = status.data ? '시스템 연결' : failed ? '연결 실패' : '연결 확인 중'
-  return <span className={failed ? 'ops-connection is-error' : 'ops-connection'}>●&nbsp; {text}</span>
+  return <span className={status.data ? 'ops-connection' : failed ? 'ops-connection is-error' : 'ops-connection is-pending'}>●&nbsp; {text}</span>
 }
