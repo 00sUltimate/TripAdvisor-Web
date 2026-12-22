@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient } from '@tanstack/react-query'
 import { MemoryRouter, useLocation } from 'react-router-dom'
@@ -80,14 +80,24 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+// 실행 모드 버튼 → 선택 모달에서 모드를 고르고 [모드 선택] → 확인 모달이 뜬 상태로 둔다.
+async function pickMode(user: ReturnType<typeof userEvent.setup>, from: string, to: string) {
+  await user.click(await screen.findByRole('button', { name: `실행 모드 ${from}` }))
+  const picker = screen.getByRole('dialog', { name: '실행 모드 변경' })
+  await user.click(within(within(picker).getByRole('radiogroup', { name: '실행 모드 선택' })).getByRole('radio', { name: new RegExp(`^${to}`) }))
+  await user.click(within(picker).getByRole('button', { name: '모드 선택' }))
+  return screen.getByRole('dialog', { name: '실행 모드를 바꿀까요?' })
+}
+
 test('요약 바 · 수동 조치 경보 · 결정 목록 (최신순) 을 보이고 결정 상세로 잇는다', async () => {
   const fetchMock = stubApi({})
   renderAt('/ops')
   const summary = await screen.findByRole('region', { name: '현재 상태 요약' })
-  expect(within(summary).getAllByRole('definition').map((d) => d.querySelector('strong')!.textContent)).toEqual(['4 / 6', '1320ms', '0.4%', '91%', 'L2'])
+  expect(within(summary).getAllByRole('definition').map((d) => d.querySelector('strong')!.textContent)).toEqual(['4 / 6', '1,320 ms', '0.4%', '91%', 'L2'])
   expect(screen.queryByText(/지표 수집 지연/)).not.toBeInTheDocument()
   expect(await screen.findByText('수동 조치 권고: DB_LOCKDOWN L3 (db:lockdown)')).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'D-20261224-0015 상세' })).toHaveAttribute('href', '/ops/decisions/D-20261224-0015')
+  expect(within(screen.getByRole('table')).getByRole('columnheader', { name: '결정 ID' })).toBeInTheDocument()
   const rows = within(screen.getByRole('table')).getAllByRole('row').slice(1)
   expect(rows.map((r) => within(r).getAllByRole('cell')[1].textContent)).toEqual(['D-20261224-0015', 'D-20261224-0014', 'D-20261224-0012'])
   expect(within(rows[2]).getByText('SCALE_OUT')).toBeInTheDocument()
@@ -101,9 +111,9 @@ test('런북을 열고 닫으면 [런북] 으로 포커스가 돌아간다', asy
   stubApi({})
   const user = userEvent.setup()
   renderAt('/ops')
-  const open = await screen.findByRole('button', { name: '런북' })
+  const open = await screen.findByRole('button', { name: '런북 보기' })
   await user.click(open)
-  const dialog = screen.getByRole('dialog', { name: 'L3 수동 런북 (PgBouncer PAUSE / RESUME)' })
+  const dialog = screen.getByRole('dialog', { name: 'DB 락다운 L3 런북' })
   expect(within(dialog).getAllByRole('listitem')).toHaveLength(5)
   await user.click(within(dialog).getByRole('button', { name: '닫기' }))
   expect(open).toHaveFocus()
@@ -119,7 +129,7 @@ test('stale 대상이 있으면 요약 바에 "지표 수집 지연" 경고, 승
   expect(await screen.findByText('지표 수집 지연: postgres:main — 이 대상은 판단을 보류해요.')).toBeInTheDocument()
   expect(await screen.findByText('승인 대기: SCALE_OUT (ecs:was-api)')).toBeInTheDocument()
   expect(await screen.findByText('열린 이벤트 2건')).toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: '런북' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '런북 보기' })).not.toBeInTheDocument()
 })
 
 test('결정이 없으면 빈 상태 문구를 보인다', async () => {
@@ -128,7 +138,7 @@ test('결정이 없으면 빈 상태 문구를 보인다', async () => {
   expect(await screen.findByText('최근 24시간 동안 감지된 이벤트가 없어요.')).toBeInTheDocument()
 })
 
-test('실행 모드: 선택 상자를 바꿔도 (키보드 화살표 포함) 모달이 뜨지 않고, [모드 변경] 을 눌러야 확인 모달을 연다. 취소하면 고른 값을 서버 값으로 되돌린다', async () => {
+test('실행 모드: 버튼 → 선택 모달 → 확인 모달을 거쳐야 PUT 하고, 확인 모달을 취소하면 PUT 하지 않고 서버 값을 유지한다', async () => {
   let mode = 'SUPERVISED'
   const fetchMock = stubApi({
     'GET /api/v1/aiops/status': () => json(200, { ...baseStatus, mode }),
@@ -139,33 +149,26 @@ test('실행 모드: 선택 상자를 바꿔도 (키보드 화살표 포함) 모
   })
   const user = userEvent.setup()
   renderAt('/ops')
-  const select = await screen.findByRole('combobox', { name: '실행 모드' })
-  const apply = screen.getByRole('button', { name: '모드 변경' })
-  await waitFor(() => expect(select).toHaveValue('SUPERVISED'))
-  expect(apply).toHaveAttribute('aria-disabled', 'true')
-  // 고른 값이 현재 값과 같으면 눌러도 열리지 않는다.
-  await user.click(apply)
+  const trigger = await screen.findByRole('button', { name: '실행 모드 SUPERVISED' })
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-  // 화살표 키로 값이 바뀌는 것과 같은 change 이벤트를 연달아 보낸다.
-  fireEvent.change(select, { target: { value: 'DRY_RUN' } })
-  fireEvent.change(select, { target: { value: 'AUTO' } })
+  // 선택 모달: 현재 모드가 골라져 있고 같은 값이면 [현재 모드 유지] 로 닫기만 한다.
+  await user.click(trigger)
+  const picker = screen.getByRole('dialog', { name: '실행 모드 변경' })
+  expect(within(picker).getByRole('radio', { name: /^SUPERVISED/ })).toBeChecked()
+  await user.click(within(picker).getByRole('button', { name: '현재 모드 유지' }))
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-  expect(select).toHaveValue('AUTO')
-  expect(apply).toHaveAttribute('aria-disabled', 'false')
 
-  await user.click(apply)
-  await user.click(within(screen.getByRole('dialog', { name: '실행 모드를 바꿀까요?' })).getByRole('button', { name: '취소' }))
-  expect(apply).toHaveFocus()
-  expect(select).toHaveValue('SUPERVISED')
+  const cancelDialog = await pickMode(user, 'SUPERVISED', 'AUTO')
+  await user.click(within(cancelDialog).getByRole('button', { name: '취소' }))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '실행 모드 SUPERVISED' })).toBeInTheDocument()
   expect(callsTo(fetchMock, 'PUT /api/v1/aiops/mode')).toHaveLength(0)
 
-  await user.selectOptions(select, 'AUTO')
-  await user.click(apply)
-  const dialog = screen.getByRole('dialog')
-  expect(within(dialog).getByText('SUPERVISED → AUTO. 가드레일을 통과하면 자동으로 실행해요.')).toBeInTheDocument()
+  const dialog = await pickMode(user, 'SUPERVISED', 'AUTO')
+  expect(dialog.querySelector('.ui-modal-body p')).toHaveTextContent('SUPERVISED → AUTO. 가드레일을 통과하면 자동으로 실행해요.')
   await user.click(within(dialog).getByRole('button', { name: '모드 전환' }))
   expect(await screen.findByText('실행 모드를 AUTO 로 바꿨어요.')).toBeInTheDocument()
-  await waitFor(() => expect(select).toHaveValue('AUTO'))
+  expect(await screen.findByRole('button', { name: '실행 모드 AUTO' })).toBeInTheDocument()
   expect(callsTo(fetchMock, 'PUT /api/v1/aiops/mode')).toHaveLength(1)
 })
 
@@ -173,11 +176,7 @@ test('모드 PUT 실패: 모달에 오류를 보이고 닫지 않는다', async 
   stubApi({ 'PUT /api/v1/aiops/mode': () => problem(500, 'ERR_INTERNAL') })
   const user = userEvent.setup()
   renderAt('/ops')
-  const select = await screen.findByRole('combobox', { name: '실행 모드' })
-  await waitFor(() => expect(select).toHaveValue('SUPERVISED'))
-  await user.selectOptions(select, 'OFF')
-  await user.click(screen.getByRole('button', { name: '모드 변경' }))
-  const dialog = screen.getByRole('dialog')
+  const dialog = await pickMode(user, 'SUPERVISED', 'OFF')
   await user.click(within(dialog).getByRole('button', { name: '모드 전환' }))
   expect(await within(dialog).findByText('일시적인 오류가 발생했어요. 잠시 후 다시 시도해 주세요.')).toBeInTheDocument()
   expect(screen.getByRole('dialog')).toBeInTheDocument()
@@ -188,28 +187,27 @@ test('상태 API 가 실패하면 헤더 모드는 "확인 실패" (busy 아님)
   stubApi({ 'GET /api/v1/aiops/status': () => (fail ? problem(500, 'ERR_INTERNAL') : json(200, baseStatus)) })
   const user = userEvent.setup()
   renderAt('/ops')
-  const select = await screen.findByRole('combobox', { name: '실행 모드' })
-  expect(select).toHaveAttribute('aria-busy', 'true')
-  await waitFor(() => expect(within(select).getByRole('option', { name: '확인 실패' })).toBeInTheDocument())
-  expect(select).toHaveAttribute('aria-busy', 'false')
-  expect(screen.queryByRole('button', { name: '모드 변경' })).not.toBeInTheDocument()
+  const trigger = await screen.findByRole('button', { name: '실행 모드 확인 중' })
+  expect(trigger).toHaveAttribute('aria-busy', 'true')
+  expect(await screen.findByRole('button', { name: '실행 모드 확인 실패' })).toHaveAttribute('aria-busy', 'false')
+  await user.click(screen.getByRole('button', { name: '실행 모드 확인 실패' }))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   fail = false
   const header = screen.getByRole('navigation', { name: '운영 메뉴' })
   await user.click(within(header).getByRole('button', { name: '다시 시도' }))
-  await waitFor(() => expect(select).toHaveValue('SUPERVISED'))
-  expect(screen.getByRole('button', { name: '모드 변경' })).toHaveAttribute('aria-disabled', 'true')
+  expect(await screen.findByRole('button', { name: '실행 모드 SUPERVISED' })).toHaveAttribute('aria-disabled', 'false')
 })
 
 test('모르는 실행 모드는 OFF 등으로 보이지 않고 "알 수 없음 (원문)" 으로 보이며, 전환 문구에서도 추측하지 않는다', async () => {
   stubApi({ 'GET /api/v1/aiops/status': () => json(200, { ...baseStatus, mode: 'TURBO' }) })
   const user = userEvent.setup()
   renderAt('/ops')
-  const select = await screen.findByRole('combobox', { name: '실행 모드' })
-  await waitFor(() => expect(select).toHaveValue('TURBO'))
-  expect(select).toHaveDisplayValue('알 수 없음 (TURBO)')
-  await user.selectOptions(select, 'DRY_RUN')
-  await user.click(screen.getByRole('button', { name: '모드 변경' }))
-  expect(within(screen.getByRole('dialog')).getByText(/^알 수 없음 \(TURBO\) → DRY_RUN\./)).toBeInTheDocument()
+  const trigger = await screen.findByRole('button', { name: '실행 모드 알 수 없음 (TURBO)' })
+  await user.click(trigger)
+  // 모르는 값은 어느 라디오도 미리 고르지 않는다.
+  for (const radio of within(screen.getByRole('dialog')).getAllByRole('radio')) expect(radio).not.toBeChecked()
+  const dialog = await pickMode(user, '알 수 없음 (TURBO)', 'DRY_RUN')
+  expect(dialog.querySelector('.ui-modal-body p')).toHaveTextContent(/^알 수 없음 \(TURBO\) → DRY_RUN\./)
 })
 
 test('모르는 결정 상태가 와도 목록이 그려지고 원문을 중립 표시로 보인다', async () => {

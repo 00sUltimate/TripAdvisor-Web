@@ -59,8 +59,8 @@ export default function OpsPolicyPage() {
     <div className="aiops-page">
       <header className="aiops-head">
         <div>
-          <p className="aiops-eyebrow">운영</p>
           <h1>정책 설정</h1>
+          <p className="aiops-updated">활성 정책과 대상별 가드레일을 관리합니다.</p>
         </div>
       </header>
       {base ? (
@@ -199,10 +199,9 @@ function PolicyEditor({ policy, locked, restarted, reload }: { policy: Policy; l
 
   return (
     <>
-      <h2 ref={titleRef} tabIndex={-1} className="policy-title">{`활성 정책 v${policy._id}`}</h2>
-      <p className="aiops-meta">
-        {`작성자 ${author(policy.createdBy)} · ${at(policy.createdAt)} · 실행 모드 ${status.data?.mode ?? '확인 중'} (실행 모드는 이 화면이 아니라 상단 헤더에서 바꿔요)`}
-      </p>
+      <div className="policy-summary aiops-card"><span className="policy-active-pill">활성</span><div className="policy-summary-details"><h2 ref={titleRef} tabIndex={-1} className="policy-title">{`활성 정책 v${policy._id}`}</h2>
+      <p className="aiops-meta">{`작성자 ${author(policy.createdBy)} · ${at(policy.createdAt)}`}</p></div>
+      <small className="policy-mode-note">{`실행 모드 ${status.data?.mode ?? '확인 중'} · 실행 모드는 상단 헤더에서 바꿔요`}</small>
       <div className="policy-bar">
         <p role="status">{dirty ? `편집 중 · 바꾼 항목 ${changes.length}개` : '바꾼 항목이 없어요.'}</p>
         {dirty && (
@@ -223,6 +222,7 @@ function PolicyEditor({ policy, locked, restarted, reload }: { policy: Policy; l
         <Button aria-disabled={locked || !dirty || checking} aria-busy={checking} onClick={() => void startSave()}>
           저장
         </Button>
+      </div>
       </div>
       {formError && (
         <p className="place-review-form-error" role="alert">
@@ -245,6 +245,7 @@ function PolicyEditor({ policy, locked, restarted, reload }: { policy: Policy; l
             </h2>
             {targetError && <p className="ui-field-error">{targetError}</p>}
             {own.length > 0 && <div className="policy-fields">{own.map(fieldInput)}</div>}
+            {Object.keys(values.rules ?? {}).length > 0 && <div className="policy-rule-head" aria-hidden="true"><span>트리거 규칙</span><span>임계값</span><span>지속 시간 (초)</span><span>가중치</span><span>방향</span></div>}
             {Object.entries(values.rules ?? {}).map(([rule, ruleValues]) => (
               <fieldset key={rule} className="policy-rule">
                 <legend>
@@ -295,7 +296,7 @@ function VersionList({ locked, onActivate }: { locked: boolean; onActivate: (v: 
   const versions = useQuery(versionsQuery)
   useForbidden(versions.error)
   return (
-    <section className="aiops-card" aria-labelledby="policy-versions-title">
+    <section className="aiops-card policy-versions" aria-labelledby="policy-versions-title">
       <h2 id="policy-versions-title">정책 버전</h2>
       {versions.isError && !versions.data ? (
         <ErrorBanner title="버전 목록을 불러오지 못했어요." description={describeApiError(versions.error)} onRetry={() => void versions.refetch()} />
@@ -325,7 +326,7 @@ function VersionList({ locked, onActivate }: { locked: boolean; onActivate: (v: 
                   </td>
                   <td data-label="상태">
                     {v.active ? (
-                      <strong>활성</strong>
+                      <strong className="policy-version-active">활성</strong>
                     ) : (
                       <Button variant="secondary" aria-label={`v${v.version} 활성화`} aria-disabled={locked} onClick={() => !locked && onActivate(v)}>
                         활성화

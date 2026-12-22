@@ -95,7 +95,8 @@ test('조회: 활성 정책 값 · 단위 · 실행 모드 · 버전 목록을 �
   stubApi({})
   renderAt()
   expect(await screen.findByRole('heading', { name: '활성 정책 v7' })).toBeInTheDocument()
-  expect(screen.getByText(/^작성자 #1 · /)).toHaveTextContent('실행 모드 SUPERVISED')
+  expect(screen.getByText(/^작성자 #1 · /)).not.toHaveTextContent('실행 모드')
+  expect(screen.getByText('실행 모드 SUPERVISED · 실행 모드는 상단 헤더에서 바꿔요')).toBeInTheDocument()
   expect(cpuThreshold()).toHaveValue('0.7')
   expect(screen.getByText('= 70%')).toBeInTheDocument()
   expect(screen.getByLabelText('확대 후 쿨다운 (초)')).toHaveValue('300')
@@ -104,8 +105,9 @@ test('조회: 활성 정책 값 · 단위 · 실행 모드 · 버전 목록을 �
   expect(saveButton()).toHaveAttribute('aria-disabled', 'true')
   expect(await screen.findByRole('button', { name: 'v6 활성화' })).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'v7 활성화' })).not.toBeInTheDocument()
-  // 실행 모드는 헤더의 선택 상자 하나뿐이다 — 이 화면은 바꾸지 않는다.
-  expect(screen.getAllByRole('combobox', { name: '실행 모드' })).toHaveLength(1)
+  // 실행 모드는 헤더의 버튼 하나뿐이다 — 이 화면은 바꾸지 않는다.
+  expect(screen.getAllByRole('button', { name: /^실행 모드 / })).toHaveLength(1)
+  expect(screen.queryByRole('combobox', { name: '실행 모드' })).not.toBeInTheDocument()
 })
 
 test('저장: 바뀐 항목만 비교 모달에 보이고, [새 버전으로 저장] 하면 모르는 필드를 보존한 정책 전체를 PUT 하고 새 활성 버전으로 다시 연다', async () => {
@@ -123,7 +125,7 @@ test('저장: 바뀐 항목만 비교 모달에 보이고, [새 버전으로 저
   expect(screen.getByText('편집 중 · 바꾼 항목 1개')).toBeInTheDocument()
   await user.click(saveButton())
 
-  const dialog = await screen.findByRole('dialog', { name: '변경 내용을 확인해 주세요' })
+  const dialog = await screen.findByRole('dialog', { name: '정책 변경 비교' })
   const rows = within(dialog).getAllByRole('row').slice(1)
   expect(rows.map((r) => within(r).getAllByRole('cell').map((c) => c.textContent))).toEqual([['targets › ecs:was-api › rules › cpu_high › threshold', '0.7', '0.75']])
   expect(within(dialog).queryByText(/활성 버전이 v/)).not.toBeInTheDocument()

@@ -616,9 +616,13 @@ button:disabled {
 /* Agent operations shell */
 .ops-shell {
   min-height: 100vh;
-  background: #f4f6f5;
-  color: #22332f;
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  background: var(--color-canvas);
+  color: var(--color-ink);
 }
+.ops-workspace { min-width: 0; }
+.ops-sidebar { display: flex; flex-direction: column; min-height: 100vh; padding: 28px 16px; background: #0f3031; color: #fff; }
 
 .ops-header {
   border-bottom: 1px solid #d7e1dc;
@@ -626,14 +630,17 @@ button:disabled {
 }
 
 .ops-header-inner {
-  max-width: 1280px;
-  min-height: 76px;
+  min-height: 71px;
+  padding: 0 30px;
 }
+.ops-console-title { font-size: 20px; letter-spacing: -.03em; }
+.ops-header-controls { display: flex; align-items: center; gap: 20px; }
+.ops-connection { display: inline-grid; place-items: center; min-width: 140px; height: 28px; border-radius: 99px; background: #e2f3e9; color: #127347; font-size: 12px; font-weight: 700; }
 
 .ops-brand {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 14px;
   font-size: 18px;
   font-weight: 750;
   letter-spacing: -0.04em;
@@ -641,28 +648,37 @@ button:disabled {
 }
 
 .ops-brand strong {
-  color: var(--color-brand-500);
+  color: inherit;
 }
+.ops-brand > span:last-child { display: grid; gap: 3px; }
+.ops-brand small { color: #a9c9c6; font-size: 10px; font-weight: 500; letter-spacing: 0; }
 
 .ops-brand-mark {
   display: grid;
   place-items: center;
-  width: 31px;
-  height: 31px;
+  width: 38px;
+  height: 38px;
   border-radius: 8px;
-  background: #1d3836;
+  background: var(--color-brand-500);
   color: white;
   font-size: 23px;
 }
 
 .ops-nav {
   display: flex;
-  align-items: center;
-  gap: 22px;
-  font-size: 12px;
-  font-weight: 700;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  margin-top: 50px;
+  font-size: 14px;
+  font-weight: 600;
   white-space: nowrap;
 }
+.ops-nav-caption { padding: 0 8px 10px; color: #a9c9c6; font-size: 11px; }
+.ops-nav a { display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 15px; border-radius: 8px; color: #bdd0ce; }
+.ops-nav a:hover, .ops-nav a[aria-current='page'] { background: #245455; color: white; text-decoration: none; }
+.ops-nav a[aria-current='page'] { font-weight: 700; }
+.ops-nav .ops-travel-link { height: 54px; margin: 12px 8px 0; padding: 14px 0 0; border-top: 1px solid #a1c3c0; border-radius: 0; font-size: 13px; }
 
 .ops-nav .ui-field {
   flex-direction: row;
@@ -675,24 +691,25 @@ button:disabled {
 }
 
 .ops-nav select {
-  width: 145px;
-  min-height: 36px;
+  width: 238px;
+  min-height: 42px;
   padding: 0 9px;
   font-size: 12px;
   font-weight: 750;
-  background: #eff5f2;
-  border-color: #6f8780;
+  background: #fff;
+  border-color: var(--color-line);
 }
 
 .ops-user {
-  min-width: 0;
-  max-width: 14ch;
+  display: grid;
+  gap: 10px;
+  margin-top: auto;
+  padding: 0 8px;
   overflow: hidden;
   text-overflow: ellipsis;
-  padding-left: 19px;
-  border-left: 1px solid var(--color-line);
-  color: var(--color-muted);
+  font-size: 14px;
 }
+.ops-user small { color: #a9c9c6; font-size: 11px; }
 
 @media (max-width: 640px) {
   .ui-toast-stack {
@@ -2021,15 +2038,15 @@ button:disabled {
   display: grid;
   align-content: start;
   gap: 20px;
-  max-width: 1280px;
+  max-width: none;
   margin: auto;
-  padding: 40px 28px 80px;
+  padding: 30px 32px 80px;
 }
 
 .aiops-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: end;
+  align-items: start;
   justify-content: space-between;
   gap: 12px;
 }
@@ -2056,25 +2073,28 @@ button:disabled {
 .aiops-muted {
   margin: 0;
   color: var(--color-muted);
-  font-size: 13px;
+  font-size: 14px;
 }
+.aiops-head .aiops-updated { margin-top: 8px; }
 
 .aiops-metrics {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   margin: 0;
-  overflow: hidden;
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-  box-shadow: var(--shadow-soft);
+  gap: 16px;
+  border: 0;
+  background: transparent;
 }
 
 .aiops-metrics > div {
   display: grid;
   gap: 8px;
   min-width: 0;
-  padding: 20px 22px;
+  min-height: 128px;
+  padding: 16px;
+  border: 1px solid var(--color-line);
+  border-radius: 15px;
+  background: #fff;
 }
 
 .aiops-metrics > div + div {
@@ -2083,7 +2103,7 @@ button:disabled {
 
 .aiops-metrics dt {
   color: var(--color-muted);
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 650;
 }
 
@@ -2094,15 +2114,18 @@ button:disabled {
 }
 
 .aiops-metrics strong {
-  font-size: 26px;
+  color: var(--color-brand-500);
+  font-size: 32px;
   line-height: 1;
   letter-spacing: -0.04em;
 }
 
 .aiops-metrics dd span {
   color: var(--color-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
+.aiops-metrics > div:nth-child(2) strong { color: var(--color-danger-600); }
+.aiops-metrics > div:nth-child(4) strong, .aiops-metrics > div:nth-child(5) strong { color: var(--color-warning-600); }
 
 .aiops-warning {
   display: flex;
@@ -2127,11 +2150,11 @@ button:disabled {
   align-items: center;
   gap: 16px;
   padding: 16px 20px;
-  border: 1px solid #edccaa;
-  border-left: 5px solid var(--color-warning-600);
-  border-radius: var(--radius-sm);
-  background: #fff7e9;
-  color: var(--color-warning-600);
+  min-height: 128px;
+  border: 0;
+  border-radius: 16px;
+  background: #fcece9;
+  color: var(--color-danger-600);
 }
 
 .aiops-alert--info {
@@ -2148,14 +2171,14 @@ button:disabled {
 }
 
 .aiops-alert strong {
-  font-size: 15px;
+  font-size: 20px;
   overflow-wrap: anywhere;
 }
 
 .aiops-alert p {
   margin: 4px 0 0;
   color: var(--color-muted);
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.5;
 }
 
@@ -2169,7 +2192,7 @@ button:disabled {
 .aiops-card {
   display: grid;
   gap: 14px;
-  padding: 22px 24px;
+  padding: 20px;
   border: 1px solid var(--color-line);
   border-radius: var(--radius-md);
   background: var(--color-surface);
@@ -2177,7 +2200,7 @@ button:disabled {
 
 .aiops-card h2 {
   margin: 0;
-  font-size: 19px;
+  font-size: 21px;
   letter-spacing: -0.035em;
 }
 
@@ -2193,16 +2216,16 @@ button:disabled {
 
 .aiops-table th {
   padding: 12px;
-  background: #f8faf8;
+  background: #eef3f2;
   color: var(--color-muted);
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 700;
 }
 
 .aiops-table td {
-  padding: 14px 12px;
+  padding: 20px 12px;
   border-bottom: 1px solid var(--color-line);
-  font-size: 13px;
+  font-size: 14px;
   white-space: nowrap;
 }
 
@@ -2216,8 +2239,10 @@ button:disabled {
 .aiops-back {
   color: var(--color-brand-700);
   font-weight: 700;
-  text-decoration: underline;
+  text-decoration: none;
 }
+.aiops-table tbody tr:nth-child(even) { background: #f5f8f7; }
+.aiops-table .ui-status { min-width: 160px; justify-content: center; border-radius: 99px; font-size: 12px; }
 
 .aiops-mono {
   font-family: ui-monospace, monospace;
@@ -2230,6 +2255,37 @@ button:disabled {
   align-items: center;
   gap: 12px;
 }
+.aiops-decision-intro { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px 16px; }
+.aiops-decision-intro .aiops-decision-head { grid-column: 1; }
+.aiops-decision-intro .aiops-meta { grid-column: 1; }
+.aiops-decision-intro .aiops-actions { grid-column: 2; grid-row: 1 / span 2; }
+.aiops-decision-intro .aiops-countdown { margin-left: 0; }
+.aiops-decision-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; padding: 18px 20px; border: 1px solid var(--color-line); border-radius: 16px; background: white; }
+.aiops-decision-summary > div { padding: 0 18px; border-right: 1px solid var(--color-line); }
+.aiops-decision-summary > div:first-child { padding-left: 0; }
+.aiops-decision-summary > div:last-child { border: 0; }
+.aiops-decision-summary dt { color: var(--color-muted); font-size: 13px; }
+.aiops-decision-summary dd { margin: 12px 0 0; font-size: 21px; font-weight: 700; overflow-wrap: anywhere; }
+.aiops-decision-summary > div:last-child dd { color: var(--color-brand-500); }
+.aiops-evidence-grid { display: grid; grid-template-columns: 3fr 2fr; gap: 20px; }
+.aiops-evidence-grid .aiops-card { min-width: 0; min-height: 260px; }
+.aiops-evidence-grid .aiops-facts { grid-template-columns: 1fr; gap: 5px; }
+.aiops-evidence-grid .aiops-facts dt:not(:first-child) { margin-top: 10px; }
+.aiops-evidence-grid .aiops-timeline { display: grid; gap: 4px; }
+.aiops-evidence-grid .aiops-timeline li { grid-template-columns: 1fr auto; border: 0; padding: 5px 0; }
+.aiops-evidence-grid .aiops-timeline time { grid-column: 2; grid-row: 1; font-size: 12px; }
+.aiops-charts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.aiops-chart { padding: 12px; border: 1px solid var(--color-line); border-radius: 12px; }
+.aiops-chart figcaption span { display: none; }
+.aiops-chart-line { stroke-width: 3; }
+.aiops-chart-marker { stroke: #e8a84c; stroke-width: 1.5; stroke-dasharray: none; }
+.aiops-card:has(> details) { grid-template-columns: 1fr 1fr; }
+.aiops-card:has(> details) h2 { grid-column: 1 / -1; }
+.aiops-card:has(> details) details { min-width: 0; padding: 14px; border-radius: 9px; background: #103233; color: white; }
+.aiops-card:has(> details) summary { color: #9ed5cf; }
+.aiops-card:has(> details) .aiops-raw { background: transparent; color: white; }
+.aiops-card:has(> details) .aiops-raw { height: 88px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.aiops-evidence-grid .aiops-timeline { align-content: start; }
 
 .aiops-countdown {
   margin: 0 0 0 auto;
@@ -2343,7 +2399,7 @@ button:disabled {
 }
 
 .aiops-legend-marker {
-  border-top: 2px dashed var(--color-warning-600);
+  border-top: 2px solid #f1b770;
 }
 
 .aiops-charts {
@@ -2464,6 +2520,41 @@ button:disabled {
   font-size: 19px;
   letter-spacing: -0.035em;
 }
+.policy-summary { position: relative; grid-template-columns: 1fr auto; align-items: end; gap: 8px 12px; }
+.policy-summary .policy-active-pill { grid-column: 1 / -1; justify-self: start; padding: 7px 18px; border-radius: 99px; background: #e2f3e9; color: #127347; font-size: 12px; font-weight: 700; }
+.policy-summary .policy-title { grid-column: 1; font-size: 25px; }
+.policy-summary .aiops-meta { grid-column: 1; }
+.policy-summary .policy-bar { grid-column: 2; grid-row: 2 / span 2; position: static; padding: 0; border: 0; }
+.policy-summary .policy-bar > p { display: none; }
+.policy-summary .policy-bar .ui-button { min-width: 184px; }
+.policy-summary .policy-bar .ui-button:last-child { gap: 4px; }
+.policy-summary .policy-bar .ui-button:last-child::before { content: '변경 비교 ·'; }
+.policy-fields { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.policy-target .aiops-mono { font-family: var(--font-sans); color: var(--color-ink); }
+.policy-target > .policy-fields { margin: 0 0 8px; }
+.policy-target { gap: 8px; }
+.policy-versions thead { display: none; }
+.policy-versions tbody { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+.policy-versions tbody tr { display: grid; grid-template-columns: 1fr auto; padding: 14px; border-radius: 9px; background: #eef3f2; }
+.policy-versions tbody tr td { padding: 0; border: 0; background: none; }
+.policy-versions tbody tr td:first-child { font-size: 20px; font-weight: 700; }
+.policy-versions tbody tr td:nth-child(2) { display: none; }
+.policy-versions tbody tr td:nth-child(3) { grid-column: 1; color: var(--color-muted); font-size: 12px; }
+.policy-versions tbody tr td:nth-child(4) { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
+.policy-versions tbody tr td:nth-child(4) .ui-button { min-width: 120px; }
+.aiops-runbook-modal .aiops-runbook { min-height: 214px; padding: 18px 24px 18px 40px; border-radius: 12px; background: #eef3f2; list-style: decimal; font-size: 15px; }
+.aiops-runbook-modal .aiops-runbook-lead { margin: 0 0 22px; color: var(--color-muted); font-size: 15px; }
+/* 시안의 하단 [닫기] — Modal 의 닫기 버튼을 아래로 옮겨 보인다 (같은 이름의 버튼을 둘 두지 않는다). 본문에 포커스 대상이 없어 탭 순서는 그대로다. */
+.aiops-runbook-modal .ui-modal-head { display: contents; }
+.aiops-runbook-modal .ui-modal-head h2 { padding: 22px 27px 8px; }
+.aiops-runbook-modal .ui-modal-close { order: 1; position: static; width: auto; height: 46px; margin: 24px 27px 27px; overflow: visible; clip-path: none; border: 1px solid var(--color-line); border-radius: 9px; background: white; color: var(--color-ink); font-size: 14px; font-weight: 700; }
+.aiops-runbook-modal .ui-modal-close svg { display: none; }
+.aiops-runbook-modal .ui-modal-close::after { content: '닫기'; }
+.aiops-runbook-modal { width: min(610px, 100%); }
+@media (max-width: 900px) { .aiops-charts { grid-template-columns: repeat(2, minmax(0, 1fr)); } .policy-rule-head { display: none; } .policy-versions tbody { grid-template-columns: 1fr; } }
+@media (max-width: 900px) { .ops-shell { grid-template-columns: 190px minmax(0, 1fr); } .ops-console-title, .ops-connection { display: none; } .aiops-decision-summary { grid-template-columns: repeat(2, 1fr); } .aiops-evidence-grid { grid-template-columns: 1fr; } .policy-fields { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 640px) { .ops-shell { display: block; } .ops-sidebar { min-height: 0; padding: 14px; } .ops-nav { margin-top: 10px; flex-direction: row; flex-wrap: wrap; } .ops-nav-caption, .ops-travel-link, .ops-user, .ops-console-title, .ops-connection { display: none !important; } .ops-nav a { padding: 0 10px; } .ops-header-controls { width: 100%; } .aiops-decision-intro { grid-template-columns: 1fr; } .aiops-decision-intro .aiops-actions { grid-column: 1; grid-row: auto; } .aiops-decision-summary { grid-template-columns: 1fr; gap: 12px; } .aiops-decision-summary > div { border: 0; padding: 0; } .aiops-charts { grid-template-columns: 1fr; } .policy-summary { grid-template-columns: 1fr; } .policy-summary .policy-bar { grid-column: 1; grid-row: auto; } .policy-fields { grid-template-columns: 1fr; } .policy-rule { grid-template-columns: 1fr; } .policy-rule .ui-field { grid-row: auto; } .aiops-card:has(> details) { grid-template-columns: 1fr; } }
+@media (max-width: 640px) { .aiops-table .ui-status { min-width: 0; width: 100%; padding: 5px; white-space: normal; overflow-wrap: anywhere; font-size: 10px; } .aiops-table td { min-width: 0; } .ops-nav a:hover { background: #245455; } }
 
 .policy-reload {
   flex-wrap: wrap;
@@ -2629,7 +2720,8 @@ button:disabled {
   gap: 8px;
 }
 
-.aiops-mode .ui-button {
+/* 모달도 .aiops-mode 안에 렌더되므로 헤더의 직계 버튼 (다시 시도) 만 줄인다 */
+.aiops-mode > .ui-button {
   min-height: 36px;
   padding: 0 12px;
   font-size: 12px;
@@ -2638,6 +2730,133 @@ button:disabled {
 .aiops-refresh-failed {
   margin: 0;
 }
+
+/* Figma console detail */
+.ops-sidebar { background: #102f31; }
+.ops-brand { padding-left: 8px; font-size: 19px; font-weight: 700; }
+.ops-brand-mark { border-radius: 11px; font-size: 24px; font-weight: 800; }
+.ops-brand small { color: #93b5b0; font-weight: 700; }
+.ops-nav { margin-top: 43px; gap: 8px; }
+.ops-nav-caption { color: #8dafad; font-size: 12px; font-weight: 600; }
+.ops-nav a { height: 47px; font-size: 15px; font-weight: 600; }
+.ops-nav a.active { background: #215254; color: white; }
+.ops-nav .ops-travel-link { margin-top: 10px; color: #bdd9d5; font-size: 14px; }
+.ops-user { padding-left: 8px; font-size: 16px; }
+.ops-header-controls .ui-field label { display: none; }
+.ops-header-controls .ui-field select { width: 238px; height: 42px; background: white; }
+.ops-connection { flex: none; }
+.aiops-mode { flex: none; }
+.aiops-mode-trigger { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 238px; height: 42px; border: 1px solid var(--color-line); border-radius: 9px; background: white; color: var(--color-ink); font-size: 14px; font-weight: 600; }
+.aiops-mode-trigger[aria-disabled='true'] { cursor: default; color: var(--color-muted); }
+.aiops-mode-modal { width: min(570px, 100%); min-height: 447px; }
+.aiops-mode-modal .ui-modal-body > p { color: var(--color-muted); font-size: 15px; }
+.aiops-mode-options { display: grid; gap: 7px; }
+.aiops-mode-options label { display: grid; grid-template-columns: 170px 1fr; align-items: center; min-height: 53px; padding: 0 13px; border-radius: 8px; background: #eff3f2; cursor: pointer; }
+.aiops-mode-options label.is-selected { background: #e6f3ef; }
+.aiops-mode-options input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.aiops-mode-options label:focus-within { outline: 2px solid var(--color-brand-500); outline-offset: 2px; }
+.aiops-mode-options strong { font-size: 16px; }
+.aiops-mode-options span { color: var(--color-muted); font-size: 13px; }
+.aiops-mode-modal .ui-modal-footer { margin-top: auto; }
+.aiops-confirm-modal { width: min(570px, 100%); }
+.aiops-confirm-modal .ui-modal-body > p:not([role='alert']) { color: var(--color-muted); font-size: 15px; }
+.aiops-confirm-modal .ui-field { gap: 8px; margin: 34px 0 10px; }
+.aiops-confirm-modal .ui-field label { color: var(--color-muted); font-size: 13px; font-weight: 600; }
+.aiops-confirm-modal .aiops-comment { height: 46px; min-height: 46px; padding: 12px 13px; border-radius: 9px; resize: vertical; }
+.aiops-mode-change { display: block; margin: 6px 0 16px; color: var(--color-brand-500); font-size: 20px; font-weight: 800; }
+.aiops-head h1, .aiops-decision-head h1 { font-weight: 800; }
+.aiops-card h2, .policy-title, .policy-target h2 { font-weight: 700; }
+.aiops-card-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.aiops-card-heading span { color: var(--color-muted); font-size: 14px; }
+.aiops-metrics dt { font-weight: 500; }
+.aiops-metrics strong { font-weight: 800; }
+.aiops-alert { align-items: center; padding: 16px 20px; }
+.aiops-alert:not(.aiops-alert--info) > div:first-child { flex: 1; min-width: 0; }
+.aiops-alert:not(.aiops-alert--info) > div:nth-child(2) { flex: none; color: inherit; }
+.aiops-alert:not(.aiops-alert--info) > div:first-child strong { display: block; margin-top: 10px; color: var(--color-danger-600); font-size: 23px; font-weight: 700; }
+.aiops-alert:not(.aiops-alert--info) > div:first-child p { margin-top: 4px; color: var(--color-ink); }
+.aiops-alert-pill { display: inline-grid; place-items: center; min-width: 126px; height: 28px; padding: 0 10px; border-radius: 14px; background: var(--color-danger-600); color: white; font-size: 12px; font-weight: 600; }
+.aiops-alert-actions { flex: none; gap: 15px; }
+/* 승인 대기는 수동 조치보다 한 단계 낮은 주의 색 (시안에 없는 상태 — 상태 배지의 PENDING_APPROVAL 색을 따른다) */
+.aiops-alert--pending { background: #fdf3e3; }
+.aiops-alert--pending .aiops-alert-pill { background: var(--color-warning-600); }
+.aiops-alert.aiops-alert--pending > div:first-child strong { color: var(--color-warning-600); }
+.aiops-alert-actions .ui-button { width: 138px; min-height: 45px; }
+.aiops-alert-actions .ui-button--primary { width: 145px; }
+.aiops-table td[data-label='대상'] { font-family: var(--font-sans); color: var(--color-ink); }
+.aiops-table .ui-status { font-weight: 500; }
+.aiops-table .ui-status[title='MANUAL_ACTION_REQUIRED'] { width: 265px; }
+.aiops-decision-intro { grid-template-columns: 1fr auto; row-gap: 10px; }
+.aiops-decision-intro .aiops-decision-head { grid-column: 1; grid-row: 1; }
+.aiops-decision-head h1 { font-size: 30px; }
+.aiops-decision-intro .aiops-decision-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 24px; grid-column: 1 / -1; grid-row: 2; }
+.aiops-decision-meta .ui-status { width: 263px; justify-content: center; border-radius: 14px; font-weight: 600; }
+.aiops-decision-meta .aiops-countdown { margin: 0; }
+.aiops-decision-intro .aiops-actions { grid-column: 2; grid-row: 1; }
+.aiops-decision-intro .aiops-actions .ui-button { min-width: 145px; min-height: 44px; }
+.aiops-decision-summary { min-height: 100px; align-items: center; padding: 16px 19px; }
+.aiops-decision-summary > div { min-width: 0; }
+.aiops-decision-summary dd { margin-top: 14px; font-size: 22px; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.aiops-page > p:first-child:has(> .aiops-back) { margin: -8px 0 -8px; font-size: 14px; }
+.aiops-evidence-grid .aiops-card { align-content: start; }
+.aiops-evidence-grid .aiops-timeline { gap: 0; }
+.aiops-evidence-grid .aiops-timeline li { position: relative; min-height: 34px; padding: 5px 0 5px 30px; font-size: 13px; font-weight: 600; }
+.aiops-evidence-grid .aiops-timeline li::before { content: ''; position: absolute; left: 5px; top: 8px; width: 12px; height: 12px; border-radius: 50%; background: var(--color-brand-500); }
+.aiops-evidence-grid .aiops-timeline li.is-critical::before { background: var(--color-danger-600); }
+.aiops-evidence-grid .aiops-timeline li:not(:last-child)::after { content: ''; position: absolute; left: 10px; top: 20px; width: 2px; height: 24px; background: var(--color-line); }
+.aiops-guardrail-pass { display: inline-grid; place-items: center; min-width: 170px; height: 28px; padding: 0 14px; border-radius: 14px; background: #e2f3e9; color: #127347; font-size: 12px; font-weight: 600; }
+.aiops-violations { display: flex; flex-wrap: wrap; gap: 6px; }
+.aiops-violations li { padding: 6px 12px; border-radius: 14px; background: #fbece8; color: var(--color-danger-600); font-size: 12px; }
+.aiops-chart figcaption small { color: var(--color-muted); font-size: 11px; }
+.aiops-chart text { fill: #647576; font-size: 10px; }
+.aiops-chart-marker { stroke: #f1b770; stroke-width: 2; stroke-dasharray: none; }
+.aiops-chart-grid line { stroke: #e4eae7; }
+.aiops-card:has(> details) details summary { list-style: none; font-size: 12px; font-weight: 700; }
+.aiops-card:has(> details) details summary::-webkit-details-marker { display: none; }
+.aiops-card:has(> details) details summary > span[aria-hidden] { color: #9ed5cf; }
+.policy-summary { grid-template-columns: minmax(0, 1fr) auto; align-items: center; min-height: 103px; gap: 3px 14px; padding: 14px 17px; }
+.policy-summary .policy-active-pill { grid-column: 1; grid-row: 1; width: 60px; height: 28px; padding: 0; display: grid; place-items: center; }
+.policy-summary-details { display: flex; align-items: baseline; gap: 22px; grid-column: 1; grid-row: 2; min-width: 0; }
+.policy-summary-details .aiops-meta { white-space: nowrap; }
+.policy-summary .policy-bar { grid-column: 2; grid-row: 1 / span 3; align-self: center; }
+.policy-mode-note { grid-column: 1; grid-row: 3; color: var(--color-muted); font-size: 11px; }
+/* 트리거 규칙: 머리 줄과 같은 다섯 칸 (규칙 · 임계값 · 지속 · 가중치 · 방향). legend 는 float 로 렌더 legend 에서 빼 grid 항목이 되게 한다. */
+.policy-rule-head, .policy-rule { grid-template-columns: minmax(0, 2.2fr) repeat(3, minmax(0, 1fr)) minmax(0, .9fr); column-gap: 0; }
+.policy-rule-head { display: grid; margin-top: 4px; padding: 14px 4px 9px; border-top: 1px solid var(--color-line); color: var(--color-muted); font-size: 13px; font-weight: 500; }
+.policy-rule { display: grid; align-items: center; min-height: 36px; margin: 0; padding: 0 4px; border: 0; border-radius: 5px; }
+.policy-rule + .policy-rule { margin-top: -5px; } /* 카드 gap 8px − 5 = 시안의 행 간격 3px */
+.policy-rule:nth-of-type(even) { background: #eff3f2; }
+.policy-rule legend { float: left; grid-row: 1; grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; width: auto; min-width: 0; padding: 0; font-size: 14px; font-weight: 600; }
+.policy-rule legend .aiops-mono { grid-column: 1; overflow: hidden; text-overflow: ellipsis; }
+.policy-rule .policy-direction { grid-column: 5; color: var(--color-ink); font-size: 14px; font-weight: 500; }
+.policy-rule .policy-fields { display: contents; }
+/* 환산 값 · 경고 힌트는 입력 옆에 둔다 — 행 높이를 지키면서 기존 안내를 유지한다. */
+.policy-rule .ui-field { grid-row: 1; display: flex; flex-flow: row wrap; align-items: center; column-gap: 6px; min-width: 0; }
+.policy-rule .ui-field:nth-child(1) { grid-column: 2; }
+.policy-rule .ui-field:nth-child(2) { grid-column: 3; }
+.policy-rule .ui-field:nth-child(3) { grid-column: 4; }
+.policy-rule .ui-field label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.policy-rule .ui-field input { flex: 0 1 auto; width: 7ch; min-width: 0; height: 30px; min-height: 30px; margin-left: -4px; padding: 0 4px; border-color: transparent; background: transparent; font-size: 14px; font-weight: 500; }
+.policy-rule .ui-field input:focus { background: white; border-color: var(--color-brand-500); }
+.policy-rule .ui-field-hint, .policy-rule .ui-field-error { margin: 0; font-size: 12px; }
+/* 정책 변경 비교 모달 (시안 4-1235): 표 의미는 두고 행마다 "경로 / 이전 값 → 변경 값" 카드로 보인다. */
+.policy-compare-modal { width: min(620px, 100%); }
+.policy-compare-modal .ui-modal-body > p:not([role='alert']) { color: var(--color-muted); font-size: 15px; }
+.policy-compare-modal .aiops-table-wrap { border: 0; }
+.policy-compare-modal .policy-diff thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.policy-compare-modal .policy-diff tbody { display: grid; gap: 8px; }
+.policy-compare-modal .policy-diff tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); row-gap: 14px; padding: 18px 16px 22px; border-radius: 12px; background: #eff3f2; }
+.policy-compare-modal .policy-diff td { padding: 0; border: 0; background: none; white-space: normal; }
+.policy-compare-modal .policy-diff td:first-child { grid-column: 1 / -1; color: var(--color-ink); font-family: var(--font-sans); font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.policy-compare-modal .policy-diff td:nth-child(2) { display: flex; gap: 8px; color: #647576; font-size: 20px; font-weight: 700; }
+.policy-compare-modal .policy-diff td:nth-child(2)::before { content: '이전'; }
+.policy-compare-modal .policy-diff td:nth-child(2)::after { content: '→'; margin: 0 14px 0 auto; font-weight: 400; }
+.policy-compare-modal .policy-diff td:nth-child(3) { display: flex; gap: 8px; padding-left: 64px; color: var(--color-brand-500); font-size: 20px; font-weight: 700; }
+.policy-compare-modal .policy-diff td:nth-child(3)::before { content: '변경'; }
+@media (max-width: 640px) { .policy-compare-modal .policy-diff td:nth-child(3) { padding-left: 16px; } }
+.policy-version-active { display: grid; place-items: center; min-width: 80px; height: 28px; border-radius: 14px; background: #e2f3e9; color: #127347; font-size: 12px; font-weight: 600; }
+@media (max-width: 900px) { .policy-summary-details { flex-wrap: wrap; } .policy-summary-details .aiops-meta { white-space: normal; } .policy-rule-head { display: none; } .policy-rule { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; column-gap: 10px; padding: 8px; } .policy-rule legend { grid-template-columns: 1fr auto; } .policy-rule .policy-direction { grid-column: 2; } .policy-rule .ui-field { grid-row: 2; } .policy-rule .ui-field:nth-child(n) { grid-column: auto; } .policy-rule .ui-field label { position: static; width: auto; height: auto; clip-path: none; font-size: 12px; } .policy-rule .ui-field { flex-direction: column; align-items: stretch; } .policy-rule .ui-field input { width: 100%; margin: 0; border-color: var(--color-line); background: white; } }
+@media (max-width: 640px) { .aiops-mode-trigger { width: 100%; } .aiops-mode { width: 100%; } .aiops-alert { flex-wrap: wrap; } .aiops-alert-actions { width: 100%; } .aiops-alert-actions .ui-button { flex: 1; } .aiops-decision-intro .aiops-actions { grid-column: 1; grid-row: 3; } .aiops-decision-meta .ui-status { max-width: 100%; } .policy-summary-details { display: block; } .policy-summary { grid-template-columns: 1fr; } .policy-summary .policy-bar { grid-column: 1; grid-row: auto; justify-self: start; } .aiops-mode-options label { grid-template-columns: 1fr 1fr; } }
 
 .app-render-error {
   display: grid;

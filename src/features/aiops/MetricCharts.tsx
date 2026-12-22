@@ -5,14 +5,14 @@ import { Button } from '../../ui/controls'
 import { percent } from './aiopsModel'
 
 // 지표 이름은 Agent 가 정한다 (aiInput.series 와 같은 이름). 모르는 이름은 그대로 보인다.
-const METRICS: Record<string, { label: string; format: (v: number) => string }> = {
-  p95: { label: 'WAS 응답 p95', format: (v) => `${Math.round(v * 1000)}ms` },
-  cpuAvg: { label: 'WAS CPU', format: (v) => percent(v, 0) },
-  pgCpu: { label: 'PG CPU', format: (v) => percent(v, 0) },
-  pgLockWaiting: { label: 'PG 락 대기 세션', format: (v) => String(Math.round(v)) },
-  pgbWaiting: { label: 'PgBouncer 대기 클라이언트', format: (v) => String(Math.round(v)) },
+const METRICS: Record<string, { label: string; unit: string; format: (v: number) => string }> = {
+  p95: { label: 'WAS 응답 p95', unit: 'ms', format: (v) => `${Math.round(v * 1000)}ms` },
+  cpuAvg: { label: 'WAS CPU', unit: '%', format: (v) => percent(v, 0) },
+  pgCpu: { label: 'PG CPU', unit: '%', format: (v) => percent(v, 0) },
+  pgLockWaiting: { label: 'PG 락 대기 세션', unit: '세션', format: (v) => String(Math.round(v)) },
+  pgbWaiting: { label: 'PgBouncer 대기 클라이언트', unit: '대기', format: (v) => String(Math.round(v)) },
 }
-const metaOf = (name: string) => METRICS[name] ?? { label: name, format: (v: number) => String(Number(v.toFixed(3))) }
+const metaOf = (name: string) => METRICS[name] ?? { label: name, unit: '', format: (v: number) => String(Number(v.toFixed(3))) }
 
 // 단위가 다른 지표를 한 축에 겹치지 않고 지표마다 작은 차트를 하나씩 그린다.
 const W = 320
@@ -107,7 +107,7 @@ function MetricChart({ series, markerSec }: { series: MetricSeries; markerSec: n
   return (
     <figure className="aiops-chart">
       <figcaption id={captionId}>
-        <strong>{meta.label}</strong> <span>{summary}</span>
+        <strong>{meta.label}</strong><small>{meta.unit}</small><span className="sr-only">{summary}</span>
       </figcaption>
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-labelledby={captionId}>
         {yTicks.map((v) => (

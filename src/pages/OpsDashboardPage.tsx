@@ -24,20 +24,15 @@ export default function OpsDashboardPage() {
     <div className="aiops-page">
       <header className="aiops-head">
         <div>
-          <p className="aiops-eyebrow">운영</p>
           <h1>Agent 운영 현황</h1>
+          {status.dataUpdatedAt > 0 && <p className="aiops-updated">{`${localDate(new Date(status.dataUpdatedAt))} ${localTime(new Date(status.dataUpdatedAt))} · 마지막 갱신`}</p>}
         </div>
-        {status.dataUpdatedAt > 0 && (
-          <p className="aiops-updated">
-            {`${localTime(new Date(status.dataUpdatedAt))} 갱신 · 30초마다 새로 받아요`}
-          </p>
-        )}
       </header>
       <StatusBar query={status} />
       <AlertBanners decisions={decisions.data?.items ?? []} openEvents={openEvents.data?.items.length ?? 0} />
       <RefreshFailed query={openEvents} subject="열린 이벤트를" evenWithoutData />
       <section className="aiops-card" aria-labelledby="aiops-decisions-title">
-        <h2 id="aiops-decisions-title">최근 Agent 결정</h2>
+        <div className="aiops-card-heading"><h2 id="aiops-decisions-title">최근 Agent 결정</h2>{decisions.data && <span>{`최근 결정 ${decisions.data.items.length}건`}</span>}</div>
         <RefreshFailed query={decisions} subject="결정 목록을" />
         {decisions.isError && !decisions.data ? (
           <ErrorBanner title="결정 목록을 불러오지 못했어요." description={describeApiError(decisions.error)} onRetry={() => void decisions.refetch()} />
@@ -70,8 +65,8 @@ function StatusBar({ query }: { query: UseQueryResult<AiopsStatus> }) {
     )
   }
   const items: [string, string, string][] = [
-    ['WAS 태스크', `${s.wasTasks.running} / ${s.wasTasks.max}`, `목표 ${s.wasTasks.desired} · 범위 ${s.wasTasks.min}~${s.wasTasks.max}`],
-    ['응답 p95', `${s.p95Ms}ms`, 'WAS 태스크 합산'],
+    ['WAS 태스크', `${s.wasTasks.running} / ${s.wasTasks.max}`, `최소 ${s.wasTasks.min} · 최대 ${s.wasTasks.max}`],
+    ['응답 p95', `${s.p95Ms.toLocaleString('en-US')} ms`, 'WAS 태스크 합산'],
     ['5xx 비율', percent(s.error5xxRate), 'WAS 응답 기준'],
     ['PG 커넥션', percent(s.pgConnUsage, 0), '활성 / max_connections'],
     ['DB 락다운', s.lockdownLevel > 0 ? `L${s.lockdownLevel}` : '없음', s.lockdownLevel > 0 ? '단계 적용 중' : '현재 조치 없음'],
@@ -122,20 +117,20 @@ function AlertBanners({ decisions, openEvents }: { decisions: DecisionSummary[];
       {waiting.map((d) => {
         const manual = d.status === 'MANUAL_ACTION_REQUIRED'
         return (
-          <div key={d.decisionId} className="aiops-alert">
-            <Icon name="warning" width="26" height="26" />
+          <div key={d.decisionId} className={`aiops-alert${manual ? '' : ' aiops-alert--pending'}`}>
             <div>
+              <span className="aiops-alert-pill">{manual ? '수동 조치 필요' : '승인 대기'}</span>
               <strong>{`${manual ? '수동 조치 권고' : '승인 대기'}: ${formatAction(d.action, d.params)} (${d.target})`}</strong>
               <p>{manual ? '가드레일이 자동 실행을 막았어요. 런북대로 조치한 뒤 완료로 표시해 주세요.' : 'SUPERVISED 모드라 운영자 승인을 기다려요. 10분 안에 승인하지 않으면 만료돼요.'}</p>
             </div>
             <div className="aiops-alert-actions">
               {manual && (
                 <Button variant="secondary" onClick={() => setRunbook(true)}>
-                  런북
+                  런북 보기
                 </Button>
               )}
               <Link to={`/ops/decisions/${d.decisionId}`} className="ui-button ui-button--primary" aria-label={`${d.decisionId} 상세`}>
-                상세
+                결정 상세
               </Link>
             </div>
           </div>
@@ -162,7 +157,7 @@ function DecisionTable({ items }: { items: DecisionSummary[] }) {
         <thead>
           <tr>
             <th scope="col">시각</th>
-            <th scope="col">결정</th>
+            <th scope="col">결정 ID</th>
             <th scope="col">대상</th>
             <th scope="col">진단</th>
             <th scope="col">조치</th>
@@ -180,7 +175,7 @@ function DecisionTable({ items }: { items: DecisionSummary[] }) {
               <td data-label="결정">
                 <Link to={`/ops/decisions/${d.decisionId}`}>{d.decisionId}</Link>
               </td>
-              <td data-label="대상" className="aiops-mono">{d.target}</td>
+              <td data-label="대상">{d.target}</td>
               {d.kind === 'ROLLBACK' ? (
                 // 롤백 결정은 원 결정의 진단 · 조치를 싣고 있다 — 원 결정의 조치처럼 보이지 않게 롤백과 실제 복원 값을 보인다.
                 <>
@@ -197,7 +192,7 @@ function DecisionTable({ items }: { items: DecisionSummary[] }) {
                 </>
               )}
               <td data-label="상태">
-                <StatusBadge status={d.status} />
+                <StatusBadge status={d.status} raw />
               </td>
             </tr>
           ))}
