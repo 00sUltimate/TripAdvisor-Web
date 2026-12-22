@@ -296,30 +296,48 @@ button:disabled {
   font-size: 13px;
 }
 
+/* Figma 2-2 "‹  1  2  3  ›": 15px Medium #647576, 글자 간격 30px. 현재 페이지 강조는 시안에 없어 상단 메뉴의 활성 양식을 따른다. */
 .ui-pagination {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 12px;
   color: var(--color-muted);
-  font-size: 13px;
 }
 
 .ui-pagination .ui-button {
-  min-width: 38px;
-  padding: 0 10px;
-  font-size: 19px;
+  min-width: 30px;
+  min-height: 30px;
+  padding: 0;
+  color: var(--color-muted);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.35;
 }
 
-.ui-pagination { gap: 6px; }
+/* 이전 · 다음은 시안의 ‹ › 글자로 그린다. 이름은 버튼의 aria-label 이 맡는다. */
+.ui-pagination svg {
+  display: none;
+}
 
-.ui-pagination .ui-pagination-page {
-  font-size: 14px;
+.ui-pagination > .ui-button:first-child > span::before {
+  content: '‹' / '';
+}
+
+.ui-pagination > .ui-button:last-child > span::before {
+  content: '›' / '';
 }
 
 .ui-pagination [aria-current='page'] {
-  color: var(--color-ink);
+  color: var(--color-brand-700);
   font-weight: 700;
+}
+
+/* 좁은 화면은 손가락 터치 대상 44px */
+@media (max-width: 640px) {
+  .ui-pagination .ui-button {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
 
 .ui-status {
@@ -1004,8 +1022,10 @@ button:disabled {
   margin: 16px 0;
 }
 
+/* 시안: 마지막 카드 아래 22px 에 글자, 글자 아래 20px 에 패널 끝. 30px 버튼이 글자보다 위아래로 5px 크다. */
 .explore-list .ui-pagination {
-  padding-top: 13px;
+  padding-top: 5px;
+  margin-bottom: -4px;
 }
 
 @media (max-width: 900px) {
@@ -1932,13 +1952,16 @@ button:disabled {
 .plans-head > .ui-button { width: 219px; min-height: 52px; margin-top: 10px; }
 .plans-grid { display: grid; grid-template-columns: minmax(0, 640fr) minmax(0, 664fr); gap: 28px 24px; }
 .plans-list { grid-column: 1 / -1; display: grid; grid-template-columns: inherit; gap: 24px; }
-.plans-card { height: 300px; padding: 11px; gap: 0; border-radius: 15px; }
-.plans-cover { position: relative; display: grid; place-items: center; height: 154px; overflow: hidden; border-radius: 11px; background: #e6f3ef; color: #07544f !important; }
-.plans-cover > span { justify-self: start; margin-left: 20px; color: #07544f !important; font-size: 40px !important; font-weight: 800; }
-.plans-cover--photo > img { width: 100%; height: 100%; object-fit: cover; }
-.plans-card .plans-badge { justify-self: start; display: grid; place-items: center; min-width: 90px; height: 28px; margin: 15px 0 8px 12px; padding: 0 12px; border-radius: 20px; background: #e6f3ef; color: #07544f; font-size: 12px; font-weight: 600; }
+/* Figma 2-265 · 2-271: 커버 616(640)x154 r11 → 16 아래 배지 28 → 10 아래 제목 26/1.35 → 5 아래 메타 15/1.35. 남는 높이는 아래로 둔다. */
+.plans-card { min-height: 300px; padding: 11px; gap: 0; align-content: start; border-radius: 15px; }
+.plans-card .plans-cover { display: block; height: 154px; overflow: hidden; border-radius: 11px; background: #e6f3ef; }
+.plans-card .plans-cover > span { display: block; margin: 47px 0 0 20px; color: #07544f; font-size: 40px; line-height: 1.35; font-weight: 800; }
+.plans-cover--photo > img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.plans-card .plans-badge { justify-self: start; display: grid; place-items: center; min-width: 90px; height: 28px; margin: 16px 0 10px 12px; padding: 0 12px; border-radius: 14px; background: #e6f3ef; color: #07544f; font-size: 12px; line-height: 1.35; font-weight: 600; }
+/* 장소 0곳 카드 (시안 "Plan card · empty") 의 배지는 회색이다. */
+.plans-card:has(.plans-cover--empty) .plans-badge { background: #eff3f2; color: var(--color-muted); }
 .plans-card strong { margin-left: 12px; font-size: 26px; line-height: 1.35; font-weight: 700; }
-.plans-card .plans-card-meta { margin: 3px 0 0 12px; font-size: 15px; font-weight: 500; }
+.plans-card .plans-card-meta { margin: 5px 0 0 12px; font-size: 15px; line-height: 1.35; font-weight: 500; white-space: pre-wrap; }
 .plans-create { grid-column: 1; min-height: 196px; padding: 29px 23px; border: 1px solid var(--color-line); border-radius: 15px; background: white; }
 .plans-create h2 { margin: 0; font-size: 23px; line-height: 1.35; }
 .plans-create p { margin: 13px 0 26px; color: var(--color-muted); font-size: 16px; }

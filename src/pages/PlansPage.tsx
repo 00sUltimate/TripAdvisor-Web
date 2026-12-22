@@ -26,7 +26,7 @@ function PlanCover({ plan }: { plan: PlanSummary }) {
   })
   const photo = place.data?.thumbnailUrl
   return (
-    <span className={photo ? 'plans-cover plans-cover--photo' : 'plans-cover'}>
+    <span className={photo ? 'plans-cover plans-cover--photo' : plan.placeCount === 0 ? 'plans-cover plans-cover--empty' : 'plans-cover'}>
       {photo ? <img src={photo} alt="" /> : <span aria-hidden="true">{plan.title.slice(0, 2)}</span>}
     </span>
   )
