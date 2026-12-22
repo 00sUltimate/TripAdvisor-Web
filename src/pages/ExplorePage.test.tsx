@@ -187,26 +187,28 @@ test('새로고침 (URL 로 진입) 하면 필터 · 페이지를 URL 에서 복
   expect(screen.getByRole('combobox', { name: '시군구' })).toHaveValue('350')
   expect(screen.getByRole('combobox', { name: '유형' })).toHaveValue('12')
   expect(screen.getByRole('searchbox', { name: '검색어' })).toHaveValue('해변')
-  expect(screen.getByRole('navigation', { name: '페이지 탐색' })).toHaveTextContent('2 / 3')
+  expect(within(screen.getByRole('navigation', { name: '페이지 탐색' })).getByRole('button', { name: '2 페이지' })).toHaveAttribute('aria-current', 'page')
 })
 
 test('페이지네이션은 1부터 보이고 API · URL 의 page 는 0부터 보낸다', async () => {
   const fetchMock = stubApi((url) => json(200, page([place(Number(url.searchParams.get('page')) + 1, '장소')], 57)))
   renderAt('/')
   const nav = await screen.findByRole('navigation', { name: '페이지 탐색' })
-  expect(nav).toHaveTextContent('1 / 3')
+  expect(within(nav).getByRole('button', { name: '1 페이지' })).toHaveAttribute('aria-current', 'page')
+  expect(within(nav).getAllByRole('button')).toHaveLength(5) // 이전 · 1 2 3 · 다음
   expect(within(nav).getByRole('button', { name: '이전 페이지' })).toBeDisabled()
   const next = within(nav).getByRole('button', { name: '다음 페이지' })
   await userEvent.click(next)
   expect(where()).toBe('/?areaCode=11&page=1')
-  expect(await screen.findByRole('navigation', { name: '페이지 탐색' })).toHaveTextContent('2 / 3')
+  await screen.findByRole('navigation', { name: '페이지 탐색' })
+  expect(within(screen.getByRole('navigation', { name: '페이지 탐색' })).getByRole('button', { name: '2 페이지' })).toHaveAttribute('aria-current', 'page')
   await within(list()).findByRole('link', { name: /장소/ })
   // 로딩 중에도 Pagination 이 남아 누른 버튼의 포커스가 body 로 사라지지 않는다.
   expect(screen.getByRole('button', { name: '다음 페이지' })).toBe(next)
   expect(next).toHaveFocus()
   expect(lastPlaceQuery(fetchMock).page).toBe('1')
   await userEvent.click(screen.getByRole('button', { name: '다음 페이지' }))
-  await vi.waitFor(() => expect(screen.getByRole('navigation', { name: '페이지 탐색' })).toHaveTextContent('3 / 3'))
+  await vi.waitFor(() => expect(within(screen.getByRole('navigation', { name: '페이지 탐색' })).getByRole('button', { name: '3 페이지' })).toHaveAttribute('aria-current', 'page'))
   expect(screen.getByRole('button', { name: '다음 페이지' })).toBeDisabled()
 })
 

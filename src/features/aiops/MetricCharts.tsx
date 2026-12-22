@@ -107,7 +107,7 @@ function MetricChart({ series, markerSec }: { series: MetricSeries; markerSec: n
   return (
     <figure className="aiops-chart">
       <figcaption id={captionId}>
-        <strong>{meta.label}</strong><small>{meta.unit}</small><span className="sr-only">{summary}</span>
+        <strong>{meta.label}</strong> <small>{meta.unit}</small> <span className="sr-only">{summary}</span>
       </figcaption>
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-labelledby={captionId}>
         {yTicks.map((v) => (

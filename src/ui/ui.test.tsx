@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { expect, test, vi } from 'vitest'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Button, Select, Spinner, TextField } from './controls'
 import { EmptyState, ErrorBanner, Pagination, Skeleton } from './feedback'
@@ -206,6 +206,24 @@ test('Pagination은 다음 페이지로 이동한다', async () => {
   render(<Pagination page={2} totalPages={3} onPageChange={onPageChange} />)
   await userEvent.click(screen.getByRole('button', { name: '다음 페이지' }))
   expect(onPageChange).toHaveBeenCalledWith(3)
+})
+
+test.each([
+  [1, 3, [1, 2, 3]],
+  [1, 20, [1, 2, 3, 4, 5]],
+  [2, 20, [1, 2, 3, 4, 5]],
+  [7, 20, [5, 6, 7, 8, 9]],
+  [19, 20, [16, 17, 18, 19, 20]],
+  [20, 20, [16, 17, 18, 19, 20]],
+])('Pagination 번호는 현재 %i / 전체 %i 에서 %j 이고 현재만 aria-current 다', async (page, total, shown) => {
+  const onPageChange = vi.fn()
+  render(<Pagination page={page} totalPages={total} onPageChange={onPageChange} />)
+  const nav = screen.getByRole('navigation', { name: '페이지 탐색' })
+  const numbers = within(nav).getAllByRole('button', { name: /^\d+ 페이지$/ })
+  expect(numbers.map((b) => b.textContent)).toEqual(shown.map(String))
+  expect(numbers.filter((b) => b.getAttribute('aria-current') === 'page').map((b) => b.textContent)).toEqual([String(page)])
+  await userEvent.click(numbers[0])
+  expect(onPageChange).toHaveBeenCalledWith(shown[0])
 })
 
 function ModalHarness() {

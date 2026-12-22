@@ -209,14 +209,14 @@ test('리뷰 목록은 10개씩, Pagination 은 1부터 보이고 API 의 page �
   })
   renderAt()
   const nav = await screen.findByRole('navigation', { name: '페이지 탐색' })
-  expect(nav).toHaveTextContent('1 / 3')
+  expect(within(nav).getByRole('button', { name: '1 페이지' })).toHaveAttribute('aria-current', 'page')
   await userEvent.click(within(nav).getByRole('button', { name: '다음 페이지' }))
   expect(await screen.findByText('리뷰 101')).toBeInTheDocument()
   expect(callsTo(fetchMock, 'GET /api/v1/places/1/reviews').map(([u]) => new URL(u, 'http://localhost').search)).toEqual([
     '?page=0&size=10',
     '?page=1&size=10',
   ])
-  expect(nav).toHaveTextContent('2 / 3')
+  expect(within(nav).getByRole('button', { name: '2 페이지' })).toHaveAttribute('aria-current', 'page')
 })
 
 test('회원은 별점 · 내용으로 리뷰를 등록하고, 등록 뒤 폼을 비우고 목록 · 별점 요약을 다시 받는다', async () => {

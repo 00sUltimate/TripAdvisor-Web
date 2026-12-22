@@ -68,6 +68,15 @@ export function ErrorBanner({
   )
 }
 
+const PAGE_WINDOW = 5
+
+// 현재 페이지 주변 최대 PAGE_WINDOW 개. 처음 · 끝에서는 창을 밀어 개수를 유지한다.
+function pageWindow(page: number, totalPages: number): number[] {
+  const size = Math.min(PAGE_WINDOW, totalPages)
+  const start = Math.max(1, Math.min(page - Math.floor(PAGE_WINDOW / 2), totalPages - size + 1))
+  return Array.from({ length: size }, (_, i) => start + i)
+}
+
 export function Pagination({
   page,
   totalPages,
@@ -88,9 +97,18 @@ export function Pagination({
       >
         <Icon name="arrowLeft" />
       </Button>
-      <span>
-        <strong>{page}</strong> / {totalPages}
-      </span>
+      {pageWindow(page, totalPages).map((n) => (
+        <Button
+          key={n}
+          variant="ghost"
+          className="ui-pagination-page"
+          aria-current={n === page ? 'page' : undefined}
+          aria-label={`${n} 페이지`}
+          onClick={() => onPageChange(n)}
+        >
+          {n}
+        </Button>
+      ))}
       <Button
         variant="ghost"
         disabled={page >= totalPages}

@@ -158,8 +158,8 @@ test('상세: 트리거 · AI 진단 · 조치 · 가드레일 · 타임라인 �
   expect(screen.getByRole('timer')).toHaveTextContent(/^(29:59|30:00)$/)
   // 그래프와 같은 정보를 요약 문구와 표로도 준다.
   const chart = await screen.findByRole('img', { name: /WAS 응답 p95/ })
-  // 이름은 라벨 · 단위 · 요약 순이다. 단위와 요약 사이 구분이 없어 'p95ms시작' 으로 읽히는 점은 구현 쪽 의심 (보고 참조).
-  expect(chart).toHaveAccessibleName(/^WAS 응답 p95.*시작 500ms · 끝 400ms · 최대 1040ms$/)
+  // 이름은 라벨 · 단위 · 요약 순이다.
+  expect(chart).toHaveAccessibleName('WAS 응답 p95 ms 시작 500ms · 끝 400ms · 최대 1040ms')
   const toggle = screen.getByRole('button', { name: '표로 보기' })
   await user.click(toggle)
   expect(toggle).toHaveAttribute('aria-expanded', 'true')
@@ -178,7 +178,7 @@ test('승인: 확인 모달에서 코멘트와 함께 POST 하고, 성공하면 
   const user = userEvent.setup()
   renderAt(`/ops/decisions/${ID}`)
   await user.click(await screen.findByRole('button', { name: '승인' }))
-  const dialog = screen.getByRole('dialog', { name: '결정을 승인할까요?' })
+  const dialog = screen.getByRole('dialog', { name: '이 결정을 승인할까요?' })
   await user.type(within(dialog).getByLabelText('코멘트 (선택)'), ' 확인함 ')
   await user.click(within(dialog).getByRole('button', { name: '승인' }))
   expect(await screen.findByText('승인했어요. 실행을 시작해요.')).toBeInTheDocument()
@@ -219,7 +219,7 @@ test('취소하면 모달을 연 버튼으로 포커스가 돌아가고 요청�
   renderAt(`/ops/decisions/${ID}`)
   const open = await screen.findByRole('button', { name: '롤백' })
   await user.click(open)
-  await user.click(within(screen.getByRole('dialog', { name: '조치를 롤백할까요?' })).getByRole('button', { name: '취소' }))
+  await user.click(within(screen.getByRole('dialog', { name: '이 결정을 롤백할까요?' })).getByRole('button', { name: '취소' }))
   expect(open).toHaveFocus()
   expect(callsTo(fetchMock, `POST /api/v1/aiops/decisions/${ID}/rollback`)).toHaveLength(0)
 })
@@ -443,7 +443,7 @@ test('롤백 202 뒤: 원 결정이 ROLLED_BACK 이 될 때까지 롤백 진행 
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
   renderAt(`/ops/decisions/${ID}`)
   await user.click(await screen.findByRole('button', { name: '롤백' }))
-  await user.click(within(screen.getByRole('dialog', { name: '조치를 롤백할까요?' })).getByRole('button', { name: '롤백' }))
+  await user.click(within(screen.getByRole('dialog', { name: '이 결정을 롤백할까요?' })).getByRole('button', { name: '롤백' }))
   expect(await screen.findByText(/롤백 진행 중/)).toBeInTheDocument()
   expect(screen.getByRole('link', { name: RB })).toHaveAttribute('href', `/ops/decisions/${RB}`)
   expect(screen.queryByRole('button', { name: '롤백' })).not.toBeInTheDocument()

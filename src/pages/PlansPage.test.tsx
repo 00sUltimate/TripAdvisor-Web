@@ -143,6 +143,36 @@ test('목록: 일정 카드 (제목 · 기간 · 장소 수 · 생성일) 를 �
   create.forEach((a) => expect(a).toHaveAttribute('href', '/plans/new'))
 })
 
+
+test('목록: 첫 장소의 대표 사진을 커버로 쓰고, 장소 없음 · 사진 없음 · 조회 실패는 글자 커버로 대신한다', async () => {
+  const placeDetail = (placeId: number, thumbnailUrl: string | null) => ({
+    placeId, contentTypeId: 12, title: '장소', addr: null, lat: null, lng: null, thumbnailUrl, avgRating: null, reviewCount: 0,
+    overview: null, sigunguCode: 1, syncedAt: '2026-12-01T04:00:00+09:00',
+  })
+  const planWith = (planId: number, placeId: number) => ({ ...detail, planId, days: [{ dayNo: 1, items: [{ ...detail.days[0].items[0], placeId }] }] })
+  const fetchMock = stubApi({
+    'GET /api/v1/plans': () => json(200, { items: [summary(4, '실패 일정'), summary(3, '사진 없는 일정'), summary(2, '빈 일정', 0), summary(1, '사진 일정')] }),
+    'GET /api/v1/plans/1': () => json(200, planWith(1, 11)),
+    'GET /api/v1/places/11': () => json(200, placeDetail(11, '/__fixture/busan-coast.png')),
+    'GET /api/v1/plans/3': () => json(200, planWith(3, 13)),
+    'GET /api/v1/places/13': () => json(200, placeDetail(13, null)),
+    'GET /api/v1/plans/4': () => problem(500, 'ERR_INTERNAL'),
+  })
+  renderAt('/plans')
+  const card = async (title: string) => (await screen.findByText(title)).closest('a')!
+  const photoCard = await card('사진 일정')
+  await waitFor(() => expect(photoCard.querySelector('.plans-cover--photo img')).toHaveAttribute('src', '/__fixture/busan-coast.png'))
+  expect(photoCard.querySelector('img')).toHaveAttribute('alt', '')
+  for (const title of ['사진 없는 일정', '빈 일정', '실패 일정']) {
+    const c = await card(title)
+    expect(c.querySelector('.plans-cover--photo')).toBeNull()
+    expect(c.querySelector('.plans-cover')).toHaveTextContent(title.slice(0, 1))
+  }
+  await waitFor(() => expect(callsTo(fetchMock, 'GET /api/v1/plans/4')).toHaveLength(1))
+  expect(callsTo(fetchMock, 'GET /api/v1/plans/2')).toHaveLength(0) // 장소 0곳이면 상세를 받지 않는다
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
 test('목록이 비면 빈 상태와 [첫 일정 만들기] 를 보인다', async () => {
   stubApi({ 'GET /api/v1/plans': () => json(200, { items: [] }) })
   renderAt('/plans')
