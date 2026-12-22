@@ -1,0 +1,75 @@
+# main 의 빌드 결과를 S3 에 올린다. 인증 · main 한정 · 직렬화는 다른 저장소의 cd-ecr.yml 과 같은 방식이다.
+name: CD S3
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy to S3
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # 다른 브랜치의 수동 실행으로 리뷰 안 된 코드가 올라가지 않게 한다.
+    if: github.ref == 'refs/heads/main'
+    # job 수준이라 if 가 거짓인 run 은 그룹에 들어가 main 의 대기 run 을 취소하지 않는다.
+    concurrency:
+      group: cd-s3
+      cancel-in-progress: false
+    steps:
+      # AWS 키는 npm ci · build 가 돌리는 서드파티 코드에 보이지 않게 필요한 두 단계에만 준다.
+      - name: Check config
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_REGION: ${{ secrets.AWS_REGION }}
+          S3_BUCKET: ${{ vars.S3_BUCKET }}
+        run: |
+          set -euo pipefail
+          missing=0
+          for name in AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_REGION S3_BUCKET; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::${name} is empty"
+              missing=1
+            fi
+          done
+          exit "$missing"
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Build
+        env:
+          # 브라우저에 그대로 나가는 공개 키라 secret 이 아니라 변수로 둔다. 비면 지도는 안내 문구로 대체된다.
+          VITE_KAKAO_MAP_APP_KEY: ${{ vars.VITE_KAKAO_MAP_APP_KEY }}
+        run: npm run build
+      - name: Upload
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_REGION: ${{ secrets.AWS_REGION }}
+          S3_BUCKET: ${{ vars.S3_BUCKET }}
+        run: |
+          set -euo pipefail
+          # 재실행 · 옛 커밋 실행이 사이트를 과거로 되돌리지 않게 main head 일 때만 올린다.
+          head=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [ -z "$head" ]; then
+            echo "::error::could not resolve origin main head"
+            exit 1
+          fi
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "::notice::${GITHUB_SHA} is not the main head, skipping upload"
+            exit 0
+          fi
+          # 해시가 붙은 파일을 먼저 올린 뒤 index.html 을 바꿔, 새 index 가 없는 파일을 가리키는 순간을 없앤다.
+          # 옛 assets 는 지우지 않는다 — 캐시된 옛 index 가 아직 참조할 수 있다.
+          aws s3 sync dist/assets "s3://${S3_BUCKET}/assets" \
+            --cache-control "public, max-age=31536000, immutable"
+          aws s3 sync dist "s3://${S3_BUCKET}" --exclude "assets/*" --delete \
+            --cache-control "no-cache"

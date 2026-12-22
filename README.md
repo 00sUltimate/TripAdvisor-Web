@@ -42,3 +42,16 @@ AIOps Agent API 가 아직 없어도 `/ops` 콘솔을 따라가 볼 수 있다. 
 PR 에는 아래 5개 체크가 필수이며, 브랜치 룰셋 `main-merge-gate` 가 강제한다. 체크 이름은 워크플로 job 이름과 같아야 한다.
 
 `Build` · `Test` (`ci-quality.yml`) · `PR Title Lint` · `Commit Lint` · `Linked Issue Check` (`ci-convention.yml`)
+
+## S3 배포 (CD)
+
+`.github/workflows/cd-s3.yml` 이 `main` push (PR 머지) 와 수동 실행 (Actions 탭의 Run workflow, `workflow_dispatch`) 때 `npm run build` 결과 (`dist/`) 를 S3 버킷에 올린다.
+
+- **secret 3개** (Settings › Secrets and variables › Actions › Secrets): `AWS_ACCESS_KEY_ID` · `AWS_SECRET_ACCESS_KEY` · `AWS_REGION`.
+- **변수** (같은 화면의 Variables): `S3_BUCKET` (버킷 이름, 필수) · `VITE_KAKAO_MAP_APP_KEY` (선택 — 비면 지도 자리에 안내 문구가 나온다). 필수 값이 하나라도 비면 첫 단계에서 `::error::` 로 실패한다.
+- **캐시**: 해시가 붙는 `assets/` 는 1년 immutable, 그 밖 (`index.html` · `fonts/` 등) 은 `no-cache` 로 올린다. 옛 `assets/` 파일은 지우지 않는다 (캐시된 옛 `index.html` 이 참조할 수 있다). 쌓이는 것은 버킷 수명 주기 규칙으로 정리한다.
+- **IAM 최소 권한**: `s3:ListBucket` (리소스 `arn:aws:s3:::<버킷>`) 과 `s3:PutObject` · `s3:DeleteObject` (리소스 `arn:aws:s3:::<버킷>/*`).
+- **main 에서만 실행된다.** 다른 브랜치에서 수동 실행하면 잡을 건너뛴다. 실행 시점에 main head 가 아닌 커밋은 올리지 않는다 (재실행이 사이트를 과거로 되돌리지 않게).
+- 워크플로는 버킷을 만들지 않는다. 버킷 · CloudFront, SPA 라우팅 (없는 경로를 `index.html` 로), `/api/` 를 WAS 로 보내는 경로 설정은 인프라 (Terraform) 몫이다. 앱은 API 를 같은 출처의 `/api/` 로 부른다.
+- CloudFront 무효화는 하지 않는다. `index.html` 이 `no-cache` 라 원본 캐시 헤더를 따르는 캐시 정책이면 필요 없다.
+- CD 는 main 의 Build · Test 를 기다리지 않는다 (PR 단계 통과가 머지 조건).
