@@ -919,15 +919,26 @@ button:disabled {
 }
 
 .explore-list {
+  display: flex;
+  flex-direction: column;
   padding: 17px 18px 18px;
-  min-height: 558px;
+  height: 558px;
 }
 
-.explore-list ul {
-  margin: 0;
+/* 제목 · 페이지네이션은 제자리에 두고 카드 (또는 로딩 스켈레톤) 만 스크롤한다. */
+.explore-list ul,
+.explore-list > [role='status'] {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  margin: 0 0 -4px; /* 마지막 카드 아래 여백이 페이지네이션의 빈 위쪽 패딩과 겹치게 — 카드 3개가 스크롤 없이 들어간다 */
   padding: 0;
   list-style: none;
 }
+
+.explore-list-heading,
+.explore-list .ui-pagination { flex-shrink: 0; }
 
 .explore-place {
   display: grid;
@@ -1005,7 +1016,9 @@ button:disabled {
     grid-template-columns: minmax(0, 1fr);
   }
   .explore-results-heading { gap: 20px; }
-  .explore-list { min-height: 0; }
+  .explore-list { height: auto; }
+  .explore-list ul,
+  .explore-list > [role='status'] { overflow-y: visible; margin-bottom: 0; }
   .explore-map-canvas,
   .explore-map-fallback {
     height: 320px;
