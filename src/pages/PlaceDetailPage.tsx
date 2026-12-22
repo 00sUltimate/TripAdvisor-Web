@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../auth/authContext'
 import { useLoginRedirect } from '../auth/useLoginRedirect'
 import { PlaceRating } from '../features/places/PlaceMap'
@@ -10,6 +10,7 @@ import { PlanPickerModal } from '../features/places/PlanPickerModal'
 import { ApiError, describeApiError } from '../lib/api/client'
 import { CONTENT_TYPES, fetchPlace } from '../lib/api/endpoints'
 import { Button } from '../ui/controls'
+import { Icon } from '../ui/Icon'
 import { ErrorBanner, Skeleton } from '../ui/feedback'
 import { Modal } from '../ui/Modal'
 import { useToast } from '../ui/useToast'
@@ -28,6 +29,8 @@ export default function PlaceDetailPage() {
 }
 
 function PlaceDetail({ rawId }: { rawId: string }) {
+  const { state } = useLocation()
+  const exploreSearch = typeof state?.exploreSearch === 'string' ? state.exploreSearch : ''
   const placeId = /^\d{1,15}$/.test(rawId) ? Number(rawId) : null
   const { status } = useAuth()
   const navigate = useNavigate()
@@ -78,17 +81,15 @@ function PlaceDetail({ rawId }: { rawId: string }) {
         </div>
       ) : (
         <>
-          <Link to="/" className="place-back">← 여행지 탐색</Link>
+          <Link to={{ pathname: '/', search: exploreSearch }} className="place-back">← 여행지 탐색</Link>
           <header className="place-hero">
-            {data.thumbnailUrl ? (
-              <img className="place-hero-image" src={data.thumbnailUrl} alt="" />
-            ) : (
-              <span className="place-hero-image" aria-hidden="true" />
-            )}
+            <div className="place-cover" aria-hidden="true">
+              {data.thumbnailUrl && <img className="place-hero-image" src={data.thumbnailUrl} alt="" onError={(event) => { event.currentTarget.hidden = true }} />}
+            </div>
             <div className="place-hero-body">
               <span className="place-category">{CONTENT_TYPES.find(([id]) => id === data.contentTypeId)?.[1] ?? '여행지'}</span>
               <h1>{data.title}</h1>
-              <p className="place-addr">{data.addr ?? '주소 정보 없음'}</p>
+              <p className="place-addr"><Icon name="pin" />{data.addr ?? '주소 정보 없음'}</p>
               <PlaceRating place={data} detail />
               <div>
                 <Button aria-disabled={status === 'loading'} onClick={openPlan}>

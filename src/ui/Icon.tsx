@@ -1,10 +1,19 @@
 import type { ReactNode, SVGProps } from 'react'
 
 type IconName = 'spark' | 'check' | 'warning' | 'close' | 'clock' | 'rotate' | 'up' | 'minus' | 'question' | 'diamond' | 'arrow' | 'arrowLeft' | 'arrowRight' | 'pin' | 'star'
+  | 'compass' | 'calendar' | 'user' | 'search' | 'map' | 'list' | 'activity' | 'settings'
 
 export function Icon({ name, ...props }: SVGProps<SVGSVGElement> & { name: IconName }) {
   const common = { fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const }
   const paths: Record<IconName, ReactNode> = {
+    compass: <g {...common}><circle cx="12" cy="12" r="9.5" /><path d="m16 8-2.5 5.5L8 16l2.5-5.5Z" /></g>,
+    calendar: <g {...common}><rect x="3" y="5" width="18" height="16" rx="3" /><path d="M7 3v4m10-4v4M3 10h18M8 15h3" /></g>,
+    user: <g {...common}><circle cx="12" cy="7.5" r="4" /><path d="M4 21a8 7 0 0 1 16 0" /></g>,
+    search: <g {...common}><circle cx="10.5" cy="10.5" r="7.5" /><path d="m16 16 5 5" /></g>,
+    map: <path d="m2 6 7-3 6 3 7-3v15l-7 3-6-3-7 3ZM9 3v15m6-12v15" {...common} />,
+    list: <path d="M4 5h.1M4 12h.1M4 19h.1M9 5h12M9 12h12M9 19h12" {...common} />,
+    activity: <path d="M2 12h5l3-9 4 18 3-9h5" {...common} />,
+    settings: <g {...common}><path d="M3 7h3m5 0h10M3 17h10m5 0h3" /><circle cx="8.5" cy="7" r="2.5" /><circle cx="15.5" cy="17" r="2.5" /></g>,
     spark: <><path d="M12 2v20M2 12h20M5 5l14 14M19 5 5 19" {...common} /></>,
     check: <path d="m4 12 5 5L20 6" {...common} />,
     warning: <><circle cx="12" cy="12" r="10" {...common} /><path d="M12 6v7M12 17h.01" {...common} /></>,

@@ -4,7 +4,7 @@ import './designPreview.css'
 
 function ComponentGallery() {
   const colors = [
-    ['Brand', '#0C6E68'], ['Ink', '#172E2D'], ['Canvas', '#F5F7F4'],
+    ['Brand', '#00796C'], ['Ink', '#172F32'], ['Canvas', '#F6F8F8'],
     ['Success', '#127347'], ['Warning', '#9A5C13'], ['Critical', '#B83E37'], ['Info', '#24668E'],
   ]
   return <main className="design-system">
@@ -22,7 +22,7 @@ function ComponentGallery() {
         <div className="ds-status"><StatusBadge status="SUCCEEDED" raw /><StatusBadge status="ESCALATED" raw /><StatusBadge status="MANUAL_ACTION_REQUIRED" raw /></div>
       </section>
     </div>
-    <section className="ds-spacing"><h2>Spacing &amp; radius</h2><p>4 · 8 · 12 · 16 · 24 · 32 · 48 · 56</p><small>{'8px 컨트롤  /  12–20px 카드  /  56px 페이지 여백'}</small></section>
+    <section className="ds-spacing"><h2>Spacing &amp; radius</h2><p>4 · 8 · 12 · 16 · 24 · 32 · 48 · 56</p><small>{'9px 컨트롤  /  12–20px 카드  /  본문 최대 너비 1280px'}</small></section>
   </main>
 }
 

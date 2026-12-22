@@ -1,25 +1,25 @@
 /* Shared preview */
 .design-page { background: white; }
-.design-system { max-width: 1440px; min-height: 1000px; margin: auto; padding: 56px; color: #172e2d; }
+.design-system { max-width: 1440px; min-height: 1000px; margin: auto; padding: 56px; color: var(--color-ink); }
 .design-system h1, .design-system h2, .design-system p { margin: 0; }
 .design-system h1 { font-size: 42px; line-height: 1.35; letter-spacing: 0; font-weight: 800; white-space: pre-wrap; }
-.design-system header > p { margin-top: 6px; color: #647576; font-size: 18px; }
+.design-system header > p { margin-top: 6px; color: var(--color-muted); font-size: 18px; }
 .design-system h2 { font-size: 21px; line-height: 1.35; font-weight: 700; letter-spacing: 0; }
 .ds-colors { margin-top: 40px; }
 .ds-swatches { display: grid; grid-template-columns: repeat(7, minmax(0, 175px)); gap: 16px; margin-top: 17px; }
 .ds-swatches > div { display: grid; gap: 4px; }
 .ds-swatches span { height: 105px; border-radius: 12px; }
 .ds-swatches strong { margin-top: 10px; font-size: 16px; }
-.ds-swatches small { color: #647576; font-size: 14px; }
+.ds-swatches small { color: var(--color-muted); font-size: 14px; }
 .ds-two-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 46px; }
 .ds-type .ds-display { margin-top: 12px; font-size: 36px; line-height: 1.35; font-weight: 800; }
 .ds-type .ds-heading { margin-top: 14px; font-size: 24px; line-height: 1.35; font-weight: 700; }
 .ds-type p:not(.ds-display):not(.ds-heading) { margin-top: 15px; font-size: 16px; }
-.ds-type small { display: block; margin-top: 17px; color: #647576; font-size: 12px; font-weight: 500; }
+.ds-type small { display: block; margin-top: 17px; color: var(--color-muted); font-size: 12px; font-weight: 500; }
 .ds-buttons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; max-width: 496px; margin: 17px 0 32px; }
 .ds-buttons .ui-button { min-height: 44px; font-weight: 600; }
 .ds-controls > .ui-field { max-width: 496px; }
-.ds-controls .ui-field label { color: #647576; font-size: 13px; font-weight: 600; }
+.ds-controls .ui-field label { color: var(--color-muted); font-size: 13px; font-weight: 600; }
 .ds-controls .ui-field { gap: 6px; }
 .ds-controls .ui-field input { min-height: 46px; }
 .ds-status { display: flex; flex-wrap: wrap; gap: 15px; margin-top: 33px; }
@@ -27,6 +27,6 @@
 .ds-status .ui-status:last-child { width: 265px; }
 .ds-spacing { margin-top: 32px; }
 .ds-spacing p { margin-top: 12px; font-size: 21px; font-weight: 500; }
-.ds-spacing small { display: block; margin-top: 16px; color: #647576; font-size: 16px; white-space: pre-wrap; }
-@media (max-width: 768px) { .design-system { padding: 32px 20px; } .ds-swatches { grid-template-columns: repeat(4, 1fr); } .ds-two-columns { grid-template-columns: 1fr; gap: 32px; } }
-@media (max-width: 390px) { .ds-swatches { grid-template-columns: repeat(2, 1fr); } .ds-buttons { grid-template-columns: 1fr; } .ds-status { flex-wrap: wrap; } }
+.ds-spacing small { display: block; margin-top: 16px; color: var(--color-muted); font-size: 16px; white-space: pre-wrap; }
+@media (max-width: 900px) { .design-system { padding: 32px 20px; } .ds-swatches { grid-template-columns: repeat(4, 1fr); } .ds-two-columns { grid-template-columns: 1fr; gap: 32px; } }
+@media (max-width: 430px) { .ds-swatches { grid-template-columns: repeat(2, 1fr); } .ds-buttons { grid-template-columns: 1fr; } .ds-status { flex-wrap: wrap; } }

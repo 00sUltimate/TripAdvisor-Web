@@ -190,6 +190,32 @@ test('새로고침 (URL 로 진입) 하면 필터 · 페이지를 URL 에서 복
   expect(within(screen.getByRole('navigation', { name: '페이지 탐색' })).getByRole('button', { name: '2 페이지' })).toHaveAttribute('aria-current', 'page')
 })
 
+test.each(['목록', '지도'])('%s에서 연 상세의 탐색 링크가 필터와 페이지를 유지한다', async (source) => {
+  const user = userEvent.setup()
+  const item = place(1, '해운대')
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url === '/api/v1/areas') return json(200, { items: areas })
+    if (url === '/api/v1/places/1') return json(200, { ...item, overview: null })
+    if (url.includes('/reviews')) return json(200, page([]))
+    return json(200, page([item], 40, 1))
+  }))
+  const path = '/?areaCode=26&sigunguCode=350&page=1'
+  renderAt(path)
+  const link = await within(list()).findByRole('link', { name: /해운대/ })
+  if (source === '지도') {
+    const mapButton = screen.getByRole('button', { name: '지도' })
+    await user.click(mapButton)
+    expect(mapButton).toHaveAttribute('aria-pressed', 'true')
+    await user.click(await screen.findByRole('button', { name: '해운대 지도 마커' }))
+    await user.click(screen.getByRole('link', { name: '상세 보기' }))
+  } else {
+    await user.click(link)
+  }
+  await user.click(await screen.findByRole('link', { name: /여행지 탐색/ }))
+  expect(where()).toBe(path)
+  expect(await screen.findByRole('button', { name: '2 페이지' })).toHaveAttribute('aria-current', 'page')
+})
+
 test('페이지네이션은 1부터 보이고 API · URL 의 page 는 0부터 보낸다', async () => {
   const fetchMock = stubApi((url) => json(200, page([place(Number(url.searchParams.get('page')) + 1, '장소')], 57)))
   renderAt('/')
@@ -294,6 +320,8 @@ test('좌표가 있는 항목만 마커로 그려 범위를 맞추고, 목록 ho
   const map = screen.getByRole('region', { name: '관광지 지도' })
   const haeundae = await within(map).findByRole('button', { name: '해운대 지도 마커' })
   expect(within(map).getAllByRole('button', { name: /지도 마커/ })).toHaveLength(2)
+  expect(haeundae).toHaveTextContent('1')
+  expect(within(map).getByRole('button', { name: '광안리 지도 마커' })).toHaveTextContent('3')
   expect(within(list()).getByRole('link', { name: /좌표없음/ })).toBeInTheDocument()
   expect(kakao.fitted.at(-1)).toEqual([{ lat: 35.15, lng: 129.16 }, { lat: 35.15, lng: 129.11 }])
 
@@ -385,6 +413,18 @@ test('지도 컨테이너 크기가 바뀌면 relayout 하고, 언마운트하�
   expect(kakao.calls.relayout).toBe(1)
   unmount()
   expect(resizeCallbacks).toHaveLength(0)
+})
+
+test('지도 너비가 달라지면 모든 마커가 보이도록 범위를 다시 맞춘다', async () => {
+  stubApi(() => json(200, page([place(1, '해운대'), place(2, '광안리', { lat: 35.15, lng: 129.11 })])))
+  renderAt('/')
+  const marker = await screen.findByRole('button', { name: '해운대 지도 마커' })
+  expect(kakao.fitted).toHaveLength(1)
+  Object.defineProperty(marker.parentElement, 'clientWidth', { value: 340 })
+  resizeCallbacks[0]()
+  resizeCallbacks[0]()
+  expect(kakao.fitted).toHaveLength(2)
+  expect(kakao.fitted[1]).toEqual(kakao.fitted[0])
 })
 
 test('마커가 하나면 범위 대신 중심만 옮긴다', async () => {
