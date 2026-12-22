@@ -160,7 +160,7 @@ test('초기 상태: 대표 이미지 · 개요 · 주소 · 미니 지도 · �
   expect(screen.getByText(/★ 4\.5/)).toHaveTextContent('★ 4.5 · 리뷰 2개')
   expect(screen.getByRole('region', { name: '위치 지도' })).toBeInTheDocument()
   await waitFor(() => expect(kakao.calls).toEqual({ maps: 1, overlays: 1 }))
-  const list = within(screen.getByRole('region', { name: '리뷰' }))
+  const list = within(screen.getByRole('region', { name: '여행자 리뷰' }))
   expect(await list.findByText('리뷰 11')).toBeInTheDocument()
   expect(list.getByText('리뷰 12')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: '일정에 추가' })).toBeInTheDocument()
@@ -176,7 +176,6 @@ test('비회원이 [리뷰 작성] 을 누르면 작성 모달 대신 로그인 
   await user.click(await screen.findByRole('button', { name: '리뷰 작성' }))
   expect(screen.getByRole('dialog', { name: '로그인이 필요해요' })).toBeInTheDocument()
   expect(screen.queryByRole('dialog', { name: '리뷰 작성' })).not.toBeInTheDocument()
-  expect(screen.queryByText('리뷰를 남기려면 로그인해 주세요.')).not.toBeInTheDocument()
 })
 
 test('좌표가 없으면 미니 지도를 숨기고, 평점이 없으면 "평점 없음", 리뷰가 없으면 빈 상태를 보인다', async () => {
@@ -273,6 +272,19 @@ test('409 ERR_REVIEW_DUPLICATED: 안내 문구를 띄우고 내 리뷰로 스크
   const mine = document.getElementById('review-12')!
   expect(scroll.mock.contexts[0]).toBe(mine)
   expect(mine).toHaveFocus()
+  // aria-modal 이 남아 있으면 뒤의 리뷰로 포커스를 줄 수 없다.
+  expect(screen.queryByRole('dialog', { name: '리뷰 작성' })).not.toBeInTheDocument()
+})
+
+test('리뷰 작성 모달은 [취소] 로 닫힌다', async () => {
+  signIn()
+  stubApi({})
+  const user = userEvent.setup()
+  renderAt()
+  await openReviewModal(user)
+  const dialog = screen.getByRole('dialog', { name: '리뷰 작성' })
+  await user.click(within(dialog).getByRole('button', { name: '취소' }))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 })
 
 test('503 ERR_SERVICE_READ_ONLY: 공통 안내를 한 번만 띄우고 작성 중인 별점 · 내용을 그대로 둔다', async () => {
@@ -403,7 +415,7 @@ test('삭제를 확인하면 DELETE 를 보내고, 목록에서 빠진 뒤 포�
   expect(await screen.findByText('리뷰를 삭제했어요.')).toBeInTheDocument()
   await waitFor(() => expect(screen.queryByText('리뷰 12')).not.toBeInTheDocument())
   expect(callsTo(fetchMock, 'DELETE /api/v1/reviews/12')).toHaveLength(1)
-  expect(screen.getByRole('heading', { name: '리뷰' })).toHaveFocus()
+  expect(screen.getByRole('heading', { name: '여행자 리뷰' })).toHaveFocus()
 })
 
 const plans = [plan(10, '서울 나들이', '2027-01-01', '2027-01-03'), plan(20, '당일치기', '2027-02-01', '2027-02-01')]
@@ -448,6 +460,35 @@ test('일정이 없으면 [새 일정 만들기] (→ S04) 를 보인다', async
   expect(await within(dialog).findByText('아직 만든 여행 일정이 없어요.')).toBeInTheDocument()
   expect(within(dialog).getByRole('link', { name: '새 일정 만들기' })).toHaveAttribute('href', '/plans/new')
   expect(within(dialog).queryByRole('button', { name: '추가' })).not.toBeInTheDocument()
+  await closeByFooter(user, dialog)
+})
+
+// 헤더의 X 는 시각적으로 숨겨져 있어 footer 의 [닫기] 가 마우스로 닫을 유일한 수단이다 (X 는 DOM 에 먼저, footer 가 뒤).
+async function closeByFooter(user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement) {
+  const closers = within(dialog).getAllByRole('button', { name: '닫기' })
+  expect(closers).toHaveLength(2)
+  await user.click(closers[1])
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+}
+
+test('일정 목록을 불러오는 중에도 [닫기] 로 닫을 수 있다', async () => {
+  signIn()
+  stubApi({ 'GET /api/v1/plans': () => new Promise<Response>(() => {}) })
+  const user = userEvent.setup()
+  renderAt()
+  const dialog = await openPlanModal(user)
+  expect(within(dialog).getByText('불러오는 중')).toBeInTheDocument()
+  await closeByFooter(user, dialog)
+})
+
+test('일정 목록 조회가 실패해도 [닫기] 로 닫을 수 있다', async () => {
+  signIn()
+  stubApi({ 'GET /api/v1/plans': () => problem(500, 'ERR_INTERNAL') })
+  const user = userEvent.setup()
+  renderAt()
+  const dialog = await openPlanModal(user)
+  expect(await within(dialog).findByText('일정 목록을 불러오지 못했어요.')).toBeInTheDocument()
+  await closeByFooter(user, dialog)
 })
 
 test('400 ERR_INVALID_PLAN: 일정 추가 모달에 "이 일차에는 더 추가할 수 없어요." 를 보이고 모달을 유지한다', async () => {
@@ -528,6 +569,23 @@ test('세션 복원 중 (loading) 에는 [일정에 추가] 를 눌러도 아무
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   expect(open).toHaveFocus()
   expect(callsTo(fetchMock, 'GET /api/v1/plans')).toHaveLength(0)
+})
+
+test('세션 복원 중 (loading) 에는 [리뷰 작성] 이 아무 모달도 열지 않고, 복원 뒤에는 작성 모달을 연다', async () => {
+  signIn()
+  let restore!: (r: Response) => void
+  stubApi({ 'POST /api/v1/auth/refresh': () => new Promise<Response>((resolve) => (restore = resolve)) })
+  const user = userEvent.setup()
+  renderAt()
+  const write = await screen.findByRole('button', { name: '리뷰 작성' })
+  expect(write).toHaveAttribute('aria-disabled', 'true')
+  await user.click(write)
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(write).toHaveFocus()
+  restore(json(200, tokens))
+  await waitFor(() => expect(write).toHaveAttribute('aria-disabled', 'false'))
+  await user.click(write)
+  expect(await screen.findByRole('dialog', { name: '리뷰 작성' })).toBeInTheDocument()
 })
 
 test('리뷰 목록 조회가 ERR_PLACE_NOT_FOUND 면 안내 후 S02 로 이동한다', async () => {

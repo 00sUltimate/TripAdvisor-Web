@@ -80,6 +80,22 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+test('헤더의 연결 표시는 상태 조회를 따른다: 확인 중 → 시스템 연결, 실패면 연결 실패 (is-error)', async () => {
+  let release!: (r: Response) => void
+  stubApi({ 'GET /api/v1/aiops/status': () => new Promise<Response>((resolve) => (release = resolve)) })
+  renderAt('/ops')
+  expect(await screen.findByText(/연결 확인 중/)).not.toHaveClass('is-error')
+  release(json(200, baseStatus))
+  expect(await screen.findByText(/시스템 연결/)).not.toHaveClass('is-error')
+})
+
+test('상태 조회가 실패하면 헤더에 연결 실패를 보인다', async () => {
+  stubApi({ 'GET /api/v1/aiops/status': () => problem(500, 'ERR_INTERNAL') })
+  renderAt('/ops')
+  expect(await screen.findByText(/연결 실패/)).toHaveClass('is-error')
+  expect(screen.queryByText(/시스템 연결/)).not.toBeInTheDocument()
+})
+
 // 실행 모드 버튼 → 선택 모달에서 모드를 고르고 [모드 선택] → 확인 모달이 뜬 상태로 둔다.
 async function pickMode(user: ReturnType<typeof userEvent.setup>, from: string, to: string) {
   await user.click(await screen.findByRole('button', { name: `실행 모드 ${from}` }))
@@ -161,6 +177,7 @@ test('실행 모드: 버튼 → 선택 모달 → 확인 모달을 거쳐야 PUT
   const cancelDialog = await pickMode(user, 'SUPERVISED', 'AUTO')
   await user.click(within(cancelDialog).getByRole('button', { name: '취소' }))
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '실행 모드 SUPERVISED' })).toHaveFocus()
   expect(screen.getByRole('button', { name: '실행 모드 SUPERVISED' })).toBeInTheDocument()
   expect(callsTo(fetchMock, 'PUT /api/v1/aiops/mode')).toHaveLength(0)
 

@@ -276,7 +276,7 @@ function PolicyEditor({ policy, locked, restarted, reload }: { policy: Policy; l
       {activating && (
         <ConfirmActionModal
           title="이전 정책 활성화"
-          description={`v${activating.version} 정책을 다시 활성화합니다. 현재 적용 중인 v${policy._id}과 다른 설정이 반영됩니다.${dirty ? ' 편집 중인 내용은 사라져요.' : ''}`}
+          description={`v${activating.version} 정책을 다시 활성화합니다. 현재 적용 중인 정책 (v${policy._id}) 과 다른 설정이 반영됩니다.${dirty ? ' 편집 중인 내용은 사라져요.' : ''}`}
           confirmLabel={`v${activating.version} 활성화`}
           variant="primary"
           withComment={false}

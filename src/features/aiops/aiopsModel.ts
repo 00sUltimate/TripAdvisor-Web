@@ -59,8 +59,9 @@ const REJECT: ActionSpec = { command: 'reject', label: '거절', title: '이 결
 const MANUAL_DONE: ActionSpec = { command: 'manual-complete', label: '조치 완료 표시', title: '수동 조치를 완료했나요?', description: '런북에 따른 조치를 확인한 뒤 완료 처리합니다. Agent는 상태를 평가하고 해제 결정을 제안합니다.', variant: 'primary', done: '수동 조치를 완료로 표시했어요.' }
 // 시안 문구의 '조치 전 값' 에는 실제 before 값을 끼운다. 값이 없으면 값 없이 같은 문장을 쓴다.
 const rollbackSpec = (before: ActionValues | null | undefined): ActionSpec => {
-  const values = Object.values(before ?? {})
-  const target = values.length > 0 ? `조치 전 값 ${values.join(', ')}(으)로` : '조치 전 값으로'
+  const entries = Object.entries(before ?? {})
+  // 조사가 값에 붙으면 받침에 따라 틀리므로 닫는 괄호 뒤에 붙인다.
+  const target = entries.length > 0 ? `조치 전 값 (${entries.map(([k, v]) => `${k}: ${v}`).join(', ')}) 으로` : '조치 전 값으로'
   return { command: 'rollback', label: '롤백', title: '이 결정을 롤백할까요?', description: `${target} 복원하는 롤백 결정을 생성합니다.`, variant: 'danger', done: '롤백을 시작했어요.' }
 }
 

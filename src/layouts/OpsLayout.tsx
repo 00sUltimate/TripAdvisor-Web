@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 import type { Member } from '../lib/api/endpoints'
 
-export function OpsLayout({ member, children, modeControl }: { member: Member | null; children: ReactNode; modeControl: ReactNode }) {
+export function OpsLayout({ member, children, connection, modeControl }: { member: Member | null; children: ReactNode; connection: ReactNode; modeControl: ReactNode }) {
   const { pathname } = useLocation()
   return <div className="ops-shell">
     <aside className="ops-sidebar">
@@ -18,7 +18,7 @@ export function OpsLayout({ member, children, modeControl }: { member: Member | 
     <div className="ops-workspace">
       <header className="ops-header"><div className="ops-header-inner">
         <strong className="ops-console-title">Agent Console</strong>
-        <nav className="ops-header-controls" aria-label="운영 메뉴"><span className="ops-connection">●&nbsp; 시스템 연결</span>
+        <nav className="ops-header-controls" aria-label="운영 메뉴">{connection}
           {modeControl}
         </nav>
       </div></header>

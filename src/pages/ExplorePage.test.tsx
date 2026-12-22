@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient } from '@tanstack/react-query'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
@@ -152,7 +152,7 @@ test('기본은 서울 · 0페이지 · size 20 으로 조회하고 목록에 �
   expect(link.querySelector('img')).toHaveAttribute('src', 'https://img.test/1.jpg')
   expect(lastPlaceQuery(fetchMock)).toEqual({ areaCode: '11', page: '0', size: '20' })
   await userEvent.click(link)
-  expect(await screen.findByRole('heading', { name: '리뷰' })).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: '여행자 리뷰' })).toBeInTheDocument()
   expect(where()).toBe('/places/1')
 })
 
@@ -212,6 +212,24 @@ test('페이지네이션은 1부터 보이고 API · URL 의 page 는 0부터 �
   expect(screen.getByRole('button', { name: '다음 페이지' })).toBeDisabled()
 })
 
+test('결과 제목: 불러오는 중에는 개수를 그리지 않고, 지역 목록을 못 받으면 "여행지" 만 쓴다', async () => {
+  let release: (r: Response) => void = () => {}
+  const fetchMock = vi.fn(async (input: string) => {
+    const url = new URL(input, 'http://localhost')
+    if (url.pathname === '/api/v1/areas') return json(500, { code: 'ERR_INTERNAL' })
+    return new Promise<Response>((r) => (release = r))
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  renderAt('/')
+  expect(await screen.findByRole('heading', { name: '여행지' })).toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: '여행지의 여행지' })).not.toBeInTheDocument()
+  expect(screen.queryByText(/개 장소/)).not.toBeInTheDocument()
+  expect(screen.getByText('지도에서 선택')).toBeInTheDocument()
+  await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).startsWith('/api/v1/places'))).toBe(true))
+  release(json(200, page([place(1, '경복궁')])))
+  expect(await screen.findByText('1개 장소 · 지도에서 선택')).toBeInTheDocument()
+})
+
 test('로딩 중에는 목록을 스켈레톤으로 바꾸고 [검색] 을 막으며 지도 마커는 유지한다', async () => {
   let release: (r: Response) => void = () => {}
   const fetchMock = stubApi((url) =>
@@ -223,7 +241,7 @@ test('로딩 중에는 목록을 스켈레톤으로 바꾸고 [검색] 을 막�
   await user.type(screen.getByRole('searchbox', { name: '검색어' }), '궁{Enter}')
   expect(await within(list()).findByText('불러오는 중')).toBeInTheDocument()
   expect(within(list()).queryByRole('link')).not.toBeInTheDocument()
-  const submit = screen.getByRole('button', { name: '검색' })
+  const submit = screen.getByRole('button', { name: '장소 검색' })
   expect(submit).toHaveAttribute('aria-disabled', 'true')
   expect(screen.getByRole('searchbox', { name: '검색어' })).toHaveFocus()
   const sent = placeCalls(fetchMock).length
@@ -234,7 +252,7 @@ test('로딩 중에는 목록을 스켈레톤으로 바꾸고 [검색] 을 막�
   expect(screen.getByRole('button', { name: '경복궁 지도 마커' })).toBeInTheDocument()
   release(json(200, page([place(2, '창덕궁')])))
   expect(await within(list()).findByRole('link', { name: /창덕궁/ })).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: '검색' })).toHaveAttribute('aria-disabled', 'false')
+  expect(screen.getByRole('button', { name: '장소 검색' })).toHaveAttribute('aria-disabled', 'false')
   expect(screen.queryByRole('button', { name: '경복궁 지도 마커' })).not.toBeInTheDocument()
 })
 

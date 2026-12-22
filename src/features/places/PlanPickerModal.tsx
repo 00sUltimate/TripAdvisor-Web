@@ -138,7 +138,7 @@ export function PlanPickerModal({ placeId, onClose }: { placeId: number; onClose
       title="일정에 추가"
       onClose={onClose}
       footer={
-        plan && (
+        plan ? (
           <>
             <Button variant="secondary" onClick={onClose}>
               취소
@@ -148,6 +148,11 @@ export function PlanPickerModal({ placeId, onClose }: { placeId: number; onClose
               추가
             </Button>
           </>
+        ) : (
+          // 헤더의 X 는 시각적으로 숨겨져 있어 불러오는 중 · 실패 · 일정 없음에도 보이는 닫기 수단이 필요하다.
+          <Button variant="secondary" onClick={onClose}>
+            닫기
+          </Button>
         )
       }
     >

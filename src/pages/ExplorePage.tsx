@@ -56,6 +56,7 @@ export default function ExplorePage() {
   const error = places.error
   const filterError = error instanceof ApiError && error.status === 400 && error.code === 'ERR_INVALID_FILTER' ? error : null
   const search = (next: PlaceQuery) => setParams(toParams(next))
+  const areaName = areas.data?.find((area) => area.areaCode === query.areaCode)?.name
 
   return (
     <div className="explore">
@@ -74,10 +75,10 @@ export default function ExplorePage() {
         </p>
       )}
       <div className="explore-results">
-        <div className="explore-results-heading"><h2>{areas.data?.find((area) => area.areaCode === query.areaCode)?.name ?? '여행지'}의 여행지</h2><p>{data?.totalCount ?? 0}개 장소 · 지도에서 선택</p></div>
+        <div className="explore-results-heading"><h2>{areaName ? `${areaName}의 여행지` : '여행지'}</h2><p>{data && !loading ? `${data.totalCount}개 장소 · ` : ''}지도에서 선택</p></div>
         <PlaceMap places={data?.items ?? []} activeId={activeId} />
         <section className="explore-list" aria-label="관광지 목록" aria-busy={loading}>
-          <div className="explore-list-heading"><h2>검색 결과</h2><p>{areas.data?.find((area) => area.areaCode === query.areaCode)?.name ?? '여행지'} · {CONTENT_TYPES.find(([id]) => id === query.contentTypeId)?.[1] ?? '전체'}</p></div>
+          <div className="explore-list-heading"><h2>검색 결과</h2><p>{areaName ?? '여행지'} · {CONTENT_TYPES.find(([id]) => id === query.contentTypeId)?.[1] ?? '전체'}</p></div>
           {loading ? (
             <div role="status">
               <span className="sr-only">불러오는 중</span>
@@ -190,7 +191,7 @@ function FilterForm({ query, areas, loading, onSearch }: { query: PlaceQuery; ar
         onChange={(e) => setDraft({ ...draft, keyword: e.target.value })}
       />
       {/* disabled 로 하면 Enter · 클릭 직후 포커스가 사라진다 — aria-disabled 로 막고 제출은 위에서 무시한다. */}
-      <Button type="submit" aria-label="검색" aria-disabled={loading}>
+      <Button type="submit" aria-disabled={loading}>
         장소 검색
       </Button>
     </form>

@@ -23,7 +23,7 @@ test('TravelLayout은 로그아웃 콜백을 호출한다', async () => {
 })
 
 test('OpsLayout은 modeControl 을 헤더에 놓고 정책 설정 링크를 보인다', () => {
-  render(<MemoryRouter><OpsLayout member={member} modeControl={<button type="button">모드</button>}>내용</OpsLayout></MemoryRouter>)
+  render(<MemoryRouter><OpsLayout member={member} connection={<span>연결</span>} modeControl={<button type="button">모드</button>}>내용</OpsLayout></MemoryRouter>)
   expect(screen.getByRole('navigation', { name: '운영 메뉴' })).toContainElement(screen.getByRole('button', { name: '모드' }))
   expect(screen.getByRole('link', { name: '정책 설정' })).toHaveAttribute('href', '/ops/policies')
 })

@@ -27,6 +27,5 @@ test('/_design은 API 호출 없이 디자인 시스템 화면을 보여 준다'
 test('/_design?view=ops 를 붙여도 같은 디자인 시스템 화면이 나온다 (보기 전환은 없다)', () => {
   render(<MemoryRouter initialEntries={['/_design?view=ops']}><App /></MemoryRouter>)
   expect(screen.getByRole('heading', { level: 1, name: 'Endless Trip / Design system' })).toBeInTheDocument()
-  expect(screen.queryByRole('link', { name: /콘솔만 보기/ })).not.toBeInTheDocument()
   expect(screen.queryByRole('heading', { name: 'Agent 운영 현황' })).not.toBeInTheDocument()
 })

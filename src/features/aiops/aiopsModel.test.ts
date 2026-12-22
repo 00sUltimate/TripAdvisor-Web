@@ -62,6 +62,6 @@ test('조치 확인 모달 문구는 시안대로이고, 롤백 설명에는 실
   expect(decisionActions({ status: 'MANUAL_ACTION_REQUIRED', kind: 'ACTION' })[0].title).toBe('수동 조치를 완료했나요?')
   const rollback = (before?: Record<string, number> | null) => decisionActions({ status: 'SUCCEEDED', kind: 'ACTION', before })[0]
   expect(rollback().title).toBe('이 결정을 롤백할까요?')
-  expect(rollback({ desiredCount: 2 }).description).toBe('조치 전 값 2(으)로 복원하는 롤백 결정을 생성합니다.')
+  expect(rollback({ desiredCount: 2 }).description).toBe('조치 전 값 (desiredCount: 2) 으로 복원하는 롤백 결정을 생성합니다.')
   expect(rollback(null).description).toBe('조치 전 값으로 복원하는 롤백 결정을 생성합니다.')
 })

@@ -91,8 +91,8 @@ function PlaceDetail({ rawId }: { rawId: string }) {
               <p className="place-addr">{data.addr ?? '주소 정보 없음'}</p>
               <PlaceRating place={data} detail />
               <div>
-                <Button aria-label="일정에 추가" aria-disabled={status === 'loading'} onClick={openPlan}>
-                  + 일정에 추가
+                <Button aria-disabled={status === 'loading'} onClick={openPlan}>
+                  <span aria-hidden="true">+</span> 일정에 추가
                 </Button>
               </div>
             </div>

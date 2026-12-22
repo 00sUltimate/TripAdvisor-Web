@@ -277,7 +277,7 @@ test('이전 버전 활성화: 버전 · 작성자 · 시각과 편집 중 경�
   const open = screen.getByRole('button', { name: 'v6 활성화' })
   await user.click(open)
   const dialog = screen.getByRole('dialog', { name: '이전 정책 활성화' })
-  expect(dialog).toHaveTextContent('v6 정책을 다시 활성화합니다. 현재 적용 중인 v7과 다른 설정이 반영됩니다. 편집 중인 내용은 사라져요.')
+  expect(dialog).toHaveTextContent('v6 정책을 다시 활성화합니다. 현재 적용 중인 정책 (v7) 과 다른 설정이 반영됩니다. 편집 중인 내용은 사라져요.')
   await user.click(within(dialog).getByRole('button', { name: '취소' }))
   expect(open).toHaveFocus()
   expect(callsTo(fetchMock, 'POST /api/v1/aiops/policies/6/activate')).toHaveLength(0)
@@ -459,7 +459,7 @@ test('편집하지 않았으면 활성화 모달에 편집 경고가 없다', as
   renderAt()
   await user.click(await screen.findByRole('button', { name: 'v6 활성화' }))
   const dialog = screen.getByRole('dialog', { name: '이전 정책 활성화' })
-  expect(dialog).toHaveTextContent('v6 정책을 다시 활성화합니다. 현재 적용 중인 v7과 다른 설정이 반영됩니다.')
+  expect(dialog).toHaveTextContent('v6 정책을 다시 활성화합니다. 현재 적용 중인 정책 (v7) 과 다른 설정이 반영됩니다.')
   expect(dialog).not.toHaveTextContent('편집 중인 내용은 사라져요.')
 })
 

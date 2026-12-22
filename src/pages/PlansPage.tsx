@@ -16,6 +16,7 @@ function PlanCover({ plan }: { plan: PlanSummary }) {
     queryFn: ({ signal }) => fetchPlan(plan.planId, signal),
     enabled: plan.placeCount > 0,
     retry: false,
+    staleTime: 5 * 60_000, // 커버는 장식이라 창 포커스마다 다시 받지 않는다.
   })
   const firstPlaceId = detail.data?.days.find((d) => d.items.length > 0)?.items[0].placeId ?? null
   const place = useQuery({
@@ -23,11 +24,12 @@ function PlanCover({ plan }: { plan: PlanSummary }) {
     queryFn: ({ signal }) => fetchPlace(firstPlaceId!, signal),
     enabled: firstPlaceId !== null,
     retry: false,
+    staleTime: 5 * 60_000,
   })
   const photo = place.data?.thumbnailUrl
   return (
     <span className={photo ? 'plans-cover plans-cover--photo' : plan.placeCount === 0 ? 'plans-cover plans-cover--empty' : 'plans-cover'}>
-      {photo ? <img src={photo} alt="" /> : <span aria-hidden="true">{plan.title.slice(0, 2)}</span>}
+      {photo ? <img src={photo} alt="" /> : <span aria-hidden="true">{Array.from(plan.title).slice(0, 2).join('')}</span>}
     </span>
   )
 }

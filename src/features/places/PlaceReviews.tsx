@@ -8,7 +8,7 @@ import { Button } from '../../ui/controls'
 import { EmptyState, ErrorBanner, Pagination, Skeleton } from '../../ui/feedback'
 import { Modal } from '../../ui/Modal'
 import { useToast } from '../../ui/useToast'
-import { ReviewForm, type WriteErrorHandler } from './ReviewForm'
+import { REVIEW_DUPLICATED, ReviewForm, type WriteErrorHandler } from './ReviewForm'
 
 const SKELETON_ROWS = 3
 
@@ -85,9 +85,16 @@ export function PlaceReviews({ placeId, avgRating, reviewCount, onUnauthorized, 
     if (listGone) onPlaceGone()
   }, [listGone, onPlaceGone])
 
+  // 세션 복원 중에는 회원인지 아직 모른다 — 누른 것을 무시한다 (일정 추가 버튼과 같다).
+  const openWrite = () => {
+    if (status === 'loading') return
+    if (status === 'authenticated') setWriting(true)
+    else onUnauthorized()
+  }
+
   return (
     <section className="place-reviews" aria-labelledby="place-reviews-heading">
-      <div className="place-reviews-heading"><div><h2 id="place-reviews-heading" aria-label="리뷰" ref={headingRef} tabIndex={-1}>여행자 리뷰</h2><p>{avgRating === null ? `${totalReviews}개 리뷰` : `${avgRating.toFixed(1)} / 5.0 · ${totalReviews}개 리뷰`}</p></div><Button variant="secondary" onClick={() => status === 'authenticated' ? setWriting(true) : onUnauthorized()}>리뷰 작성</Button></div>
+      <div className="place-reviews-heading"><div><h2 id="place-reviews-heading" ref={headingRef} tabIndex={-1}>여행자 리뷰</h2><p>{avgRating === null ? `${totalReviews}개 리뷰` : `${avgRating.toFixed(1)} / 5.0 · ${totalReviews}개 리뷰`}</p></div><Button variant="secondary" aria-disabled={status === 'loading'} onClick={openWrite}>리뷰 작성</Button></div>
       {status === 'authenticated' ? (
         <Modal open={writing} title="리뷰 작성" className="ui-modal--review" onClose={() => setWriting(false)}><p className="place-review-intro">이 장소에 대한 여행 경험을 남겨보세요.</p><ReviewForm
           submitLabel="리뷰 등록"
@@ -99,7 +106,12 @@ export function PlaceReviews({ placeId, avgRating, reviewCount, onUnauthorized, 
             refresh()
           }}
           onError={handleWriteError}
-          onDuplicate={() => refreshThen('showMine')}
+          onDuplicate={() => {
+            // aria-modal 이 열린 채로 뒤의 내 리뷰에 포커스를 줄 수 없다 — 폼의 안내가 사라지니 토스트로 알린다.
+            setWriting(false)
+            toast({ tone: 'error', message: REVIEW_DUPLICATED })
+            refreshThen('showMine')
+          }}
           onCancel={() => setWriting(false)}
         /></Modal>
       ) : null}

@@ -231,11 +231,11 @@ function DecisionView({ decisionId, decision, refresh }: { decisionId: string; d
       <section className="aiops-card" aria-labelledby="aiops-raw-title">
         <h2 id="aiops-raw-title">AI 입력 · 출력 원문</h2>
         <details open>
-          <summary><span className="sr-only">AI 입력 원문 보기</span><span aria-hidden="true">INPUT</span></summary>
+          <summary><span>INPUT</span><span className="sr-only"> — AI 입력 원문</span></summary>
           <pre className="aiops-raw">{json(decision.aiInput)}</pre>
         </details>
         <details open>
-          <summary><span className="sr-only">AI 출력 원문 보기</span><span aria-hidden="true">OUTPUT</span></summary>
+          <summary><span>OUTPUT</span><span className="sr-only"> — AI 출력 원문</span></summary>
           <pre className="aiops-raw">{json(decision.aiOutput)}</pre>
         </details>
       </section>

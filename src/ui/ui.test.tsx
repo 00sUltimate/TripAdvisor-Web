@@ -226,6 +226,12 @@ test.each([
   expect(onPageChange).toHaveBeenCalledWith(shown[0])
 })
 
+test('Pagination은 범위 밖 page 가 와도 1~total 을 그리고 현재 표시 없이 깨지지 않는다', () => {
+  render(<Pagination page={99} totalPages={3} onPageChange={vi.fn()} />)
+  const numbers = within(screen.getByRole('navigation', { name: '페이지 탐색' })).getAllByRole('button', { name: /^\d+ 페이지$/ })
+  expect(numbers.map((b) => b.textContent)).toEqual(['1', '2', '3'])
+})
+
 function ModalHarness() {
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
