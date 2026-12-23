@@ -65,23 +65,29 @@ function fakeKakao() {
     ) {}
   }
   class LatLngBounds {
-    extend() {}
+    points: LatLng[] = []
+    extend(point: LatLng) { this.points.push(point) }
   }
+  const fitted: LatLng[][] = []
   class FakeMap {
-    constructor() {
+    constructor(readonly container: HTMLElement) {
       calls.maps++
     }
-    setCenter() {}
-    setBounds() {}
+    setCenter(point: LatLng) { fitted.push([point]) }
+    setBounds(bounds: LatLngBounds) { fitted.push(bounds.points) }
     relayout() {}
   }
   class CustomOverlay {
-    constructor() {
+    constructor(readonly options: { map: FakeMap; content: HTMLElement }) {
       calls.overlays++
       calls.live++
+      options.map.container.append(options.content)
     }
+    setZIndex(index: number) { this.options.content.style.zIndex = String(index) }
     setMap(map: unknown) {
-      if (map === null) calls.live--
+      if (map !== null) return
+      this.options.content.remove()
+      calls.live--
     }
   }
   class Polyline {
@@ -95,7 +101,7 @@ function fakeKakao() {
       calls.removedPolylines++
     }
   }
-  return { maps: { LatLng, LatLngBounds, Map: FakeMap, CustomOverlay, Polyline } as unknown as KakaoMaps, calls }
+  return { maps: { LatLng, LatLngBounds, Map: FakeMap, CustomOverlay, Polyline } as unknown as KakaoMaps, calls, fitted }
 }
 
 function Where() {
@@ -189,7 +195,14 @@ test('새 일정은 빈 Day 1 로 시작하고, 검색해 추가한 뒤 저장�
   await user.selectOptions(await screen.findByRole('combobox', { name: '지역' }), '26')
   await user.type(screen.getByRole('searchbox', { name: '검색어' }), '감천')
   await user.click(screen.getByRole('button', { name: '검색' }))
+  const pin = await screen.findByRole('button', { name: 'A 감천문화마을 검색 결과로 이동' })
+  expect(kakao.fitted.at(-1)).toEqual([{ lat: 35.1, lng: 129.1 }])
+  expect(itemTitles()).toEqual([])
+  await user.click(pin)
+  expect(screen.getByRole('button', { name: '감천문화마을 Day 1에 추가' })).toHaveFocus()
   await user.click(await screen.findByRole('button', { name: '감천문화마을 Day 1에 추가' }))
+  expect(pin).not.toBeInTheDocument()
+  expect(kakao.calls.live).toBe(1)
   expect(itemTitles()).toEqual(['감천문화마을'])
   expect(callsTo(fetchMock, 'GET /api/v1/places')[0][0]).toContain('areaCode=26')
   await user.click(save())
@@ -202,6 +215,62 @@ test('새 일정은 빈 Day 1 로 시작하고, 검색해 추가한 뒤 저장�
   })
   expect(await screen.findByText('일정을 저장했어요.')).toBeInTheDocument()
   expect(sessionStorage.getItem('endlesstrip.planDraft.new')).toBeNull()
+})
+
+test('검색 위치까지 지도를 맞추되 경로는 유지하고 일차별로 이미 담은 장소의 핀을 중복 표시하지 않는다', async () => {
+  signIn()
+  const items = [place(10, '해운대해수욕장'), { ...place(901, '좌표 미등록'), lat: null }, place(900, '감천문화마을')]
+  const fetchMock = stubApi({ 'GET /api/v1/places': () => json(200, { items }) })
+  const user = userEvent.setup()
+  renderAt('/plans/5/edit')
+  await user.click(await screen.findByRole('button', { name: '검색' }))
+  const pin = await screen.findByRole('button', { name: 'C 감천문화마을 검색 결과로 이동' })
+  expect(screen.getAllByRole('button', { name: /검색 결과로 이동/ })).toHaveLength(1)
+  expect(screen.getByRole('button', { name: '좌표 미등록 Day 1에 추가' })).toBeEnabled()
+  expect(kakao.fitted.at(-1)).toEqual([{ lat: 35.01, lng: 129 }, { lat: 35.02, lng: 129 }, { lat: 35.1, lng: 129.1 }])
+  expect(kakao.calls.polylines.at(-1)).toBe(2)
+  const fitCount = kakao.fitted.length
+  await user.hover(screen.getByText('감천문화마을'))
+  expect(pin).toHaveClass('is-active')
+  expect(kakao.fitted).toHaveLength(fitCount)
+  await user.click(screen.getByRole('button', { name: /^Day 2/ }))
+  expect(screen.getAllByRole('button', { name: /검색 결과로 이동/ })).toHaveLength(2)
+  expect(kakao.calls.live).toBe(2)
+  expect(callsTo(fetchMock, 'GET /api/v1/places')).toHaveLength(1)
+  await user.click(screen.getByRole('button', { name: '검색 결과 닫기' }))
+  expect(kakao.calls.live).toBe(0)
+  expect(screen.getByRole('searchbox')).toHaveFocus()
+})
+
+test.each([200, 500])('재검색 결과가 비거나 실패하면 이전 검색 핀만 지운다 (%i)', async (status) => {
+  signIn()
+  stubApi({
+    'GET /api/v1/places': url => url.searchParams.has('keyword')
+      ? json(status, { items: [] })
+      : json(200, { items: [place(900, '감천문화마을')] }),
+  })
+  const user = userEvent.setup()
+  renderAt('/plans/5/edit')
+  await user.click(await screen.findByRole('button', { name: '검색' }))
+  const pin = await screen.findByRole('button', { name: /검색 결과로 이동/ })
+  await user.type(screen.getByRole('searchbox'), '없는장소{Enter}')
+  if (status === 200) await screen.findByText('조건에 맞는 관광지가 없어요.')
+  else expect(await screen.findByRole('alert')).toHaveTextContent('일시적인 오류가 발생했어요.')
+  expect(pin).not.toBeInTheDocument()
+  expect(kakao.calls.live).toBe(3)
+  expect(kakao.fitted.at(-1)).toHaveLength(2)
+})
+
+test('지도를 불러오지 못해도 검색 목록에서 장소를 담을 수 있다', async () => {
+  signIn()
+  vi.mocked(loadKakaoMap).mockRejectedValue(new Error('SDK unavailable'))
+  stubApi({})
+  const user = userEvent.setup()
+  renderAt('/plans/new')
+  await screen.findByText(/지도를 불러올 수 없어요/)
+  await user.click(screen.getByRole('button', { name: '검색' }))
+  await user.click(await screen.findByRole('button', { name: '감천문화마을 Day 1에 추가' }))
+  expect(itemTitles()).toEqual(['감천문화마을'])
 })
 
 test('기존 일정은 저장된 항목으로 시작하고, 좌표 없는 관광지는 경로 선에서 빠진다', async () => {

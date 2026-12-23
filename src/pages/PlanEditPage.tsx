@@ -25,6 +25,7 @@ import {
   type PlanDraft,
 } from '../features/plans/planModel'
 import { PlanRouteMap } from '../features/plans/PlanRouteMap'
+import { usePlanSearch } from '../features/plans/usePlanSearch'
 import { goneMessage, usePlanGone } from '../features/plans/usePlanGone'
 import { ApiError, describeApiError } from '../lib/api/client'
 import { createPlan, fetchPlan, updatePlan, type Place, type PlanDetail, type PlanInput } from '../lib/api/endpoints'
@@ -151,6 +152,7 @@ function PlanEditor({ planId, base }: { planId: number | null; base: () => PlanD
   const items = draft.days[day]
   const dayLabel = `Day ${day + 1}`
   const mapDays = useMemo(() => [items], [items])
+  const placeSearch = usePlanSearch(items)
 
   const update = (next: PlanDraft) => setDraft({ ...next, days: fitDays(next.days, next.startDate, next.endDate) })
   const announce = (message: string) => setAnnouncement(message)
@@ -421,9 +423,9 @@ function PlanEditor({ planId, base }: { planId: number | null; base: () => PlanD
               ))}
             </ol>
           )}
-          <PlaceSearchPanel dayLabel={dayLabel} onAdd={addPlace} />
+          <PlaceSearchPanel dayLabel={dayLabel} onAdd={addPlace} search={placeSearch} />
         </section>
-        <PlanRouteMap days={mapDays} label={`${dayLabel} 경로 지도`} />
+        <PlanRouteMap days={mapDays} label={`${dayLabel} 경로 지도`} results={placeSearch.results} activeId={placeSearch.activeId} />
       </div>
       <p className="sr-only" aria-live="polite">
         {announcement}
