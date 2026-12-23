@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import { loadKakaoMap } from '../../lib/kakaoMap'
+import { fitMapViewport } from '../../lib/mapViewport'
 
 const MINI_MAP_LEVEL = 4
 
 // 좌표가 있는 관광지만 그린다 (호출부가 null 좌표를 걸러 낸다). 지도를 못 불러와도 주소는 위에 있으므로 안내만 띄운다.
-// shortcut: 창 크기가 바뀌어도 relayout 하지 않는다, 미니 지도 폭이 런타임에 자주 바뀌면 ResizeObserver 를 붙인다 (PlaceMap 참고).
 export function PlaceMiniMap({ lat, lng }: { lat: number; lng: number }) {
   const containerRef = useRef<HTMLDivElement>(null)
   const [failed, setFailed] = useState(false)
 
   useEffect(() => {
     let alive = true
+    let stop: (() => void) | undefined
     loadKakaoMap().then(
       (maps) => {
         if (!alive || !containerRef.current) return
@@ -20,6 +21,7 @@ export function PlaceMiniMap({ lat, lng }: { lat: number; lng: number }) {
         pin.className = 'explore-pin place-mini-pin'
         pin.setAttribute('aria-hidden', 'true')
         new maps.CustomOverlay({ position, content: pin, map, yAnchor: 1 })
+        stop = fitMapViewport(containerRef.current, map, [position])
       },
       (e: unknown) => {
         console.warn('Kakao map unavailable', e)
@@ -28,6 +30,7 @@ export function PlaceMiniMap({ lat, lng }: { lat: number; lng: number }) {
     )
     return () => {
       alive = false
+      stop?.()
     }
   }, [lat, lng])
 

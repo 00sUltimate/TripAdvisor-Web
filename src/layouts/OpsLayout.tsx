@@ -1,17 +1,18 @@
 import type { ReactNode } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 import type { Member } from '../lib/api/endpoints'
+import { Icon } from '../ui/Icon'
 
 export function OpsLayout({ member, children, connection, modeControl }: { member: Member | null; children: ReactNode; connection: ReactNode; modeControl: ReactNode }) {
   const { pathname } = useLocation()
   return <div className="ops-shell">
     <aside className="ops-sidebar">
-      <Link to="/ops" className="ops-brand"><span className="ops-brand-mark">E</span><span>Endless Trip <small>OPS CONSOLE</small></span></Link>
+      <Link to="/ops" className="ops-brand"><img src="/endless-trip.svg" alt="" width="38" height="32" /><span>Endless Trip <small>OPS CONSOLE</small></span></Link>
       <nav className="ops-nav" aria-label="운영 페이지">
         <span className="ops-nav-caption">운영</span>
-        <NavLink to="/ops" end className={({ isActive }) => isActive || pathname.startsWith('/ops/decisions/') ? 'active' : ''}><span aria-hidden="true">◉</span> 운영 현황</NavLink>
-        <NavLink to="/ops/policies"><span aria-hidden="true">▤</span> 정책 설정</NavLink>
-        <Link to="/" className="ops-travel-link">← 여행 화면으로</Link>
+        <NavLink to="/ops" end className={({ isActive }) => isActive || pathname.startsWith('/ops/decisions/') ? 'active' : ''}><Icon name="activity" />운영 현황</NavLink>
+        <NavLink to="/ops/policies"><Icon name="settings" />정책 설정</NavLink>
+        <Link to="/" className="ops-travel-link"><Icon name="arrowLeft" />여행 화면으로</Link>
       </nav>
       {member && <span className="ops-user" title={member.nickname}><strong>{member.nickname}</strong><small>{member.role}</small></span>}
     </aside>

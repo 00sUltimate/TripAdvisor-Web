@@ -1,11 +1,12 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { PlaceMap, PlaceRating } from '../features/places/PlaceMap'
 import { ApiError, describeApiError } from '../lib/api/client'
 import { CONTENT_TYPES, PLACE_PAGE_SIZE, fetchAreas, fetchPlaces, type Area, type PlaceQuery } from '../lib/api/endpoints'
 import { Button, Select, TextField } from '../ui/controls'
 import { EmptyState, ErrorBanner, Pagination, Skeleton } from '../ui/feedback'
+import { Icon } from '../ui/Icon'
 
 // 서울 — WAS 의 areaCode 기본값 (법정동 시도 코드).
 const DEFAULT_AREA_CODE = 11
@@ -38,9 +39,23 @@ function toParams(query: PlaceQuery) {
   return params
 }
 
+function ExploreIntro() {
+  return (
+    <header className="explore-intro">
+      <div>
+        <h1>다음 여행지를<br /> 발견해 보세요</h1>
+        <p>지도에서 찾은 장소를 내 일정에 담아보세요.</p>
+      </div>
+    </header>
+  )
+}
+
 export default function ExplorePage() {
   const [params, setParams] = useSearchParams()
   const [activeId, setActiveId] = useState<number | null>(null)
+  const [view, setView] = useState<'list' | 'map'>('list')
+  const [mapFailed, setMapFailed] = useState(false)
+  const onMapFailure = useCallback(() => setMapFailed(true), [])
   const areas = useQuery({ queryKey: ['areas'], queryFn: fetchAreas })
   const query = readQuery(params, areas.data)
   // 새 조건을 받는 동안 이전 결과를 지도에 남겨 둔다 (로딩 중 마커 유지).
@@ -57,13 +72,12 @@ export default function ExplorePage() {
   const filterError = error instanceof ApiError && error.status === 400 && error.code === 'ERR_INVALID_FILTER' ? error : null
   const search = (next: PlaceQuery) => setParams(toParams(next))
   const areaName = areas.data?.find((area) => area.areaCode === query.areaCode)?.name
+  const hasPins = !mapFailed && data?.items.some((place) => place.lat !== null && place.lng !== null)
+  const resultCount = data && !loading ? `${data.totalCount}개 장소` : ''
 
   return (
     <div className="explore">
-      <div className="explore-intro">
-        <h1>다음 여행지를 발견해 보세요</h1>
-        <p>지도에서 위치를 보고, 마음에 드는 장소를 여행 일정에 담아보세요.</p>
-      </div>
+      <ExploreIntro />
       {error && !filterError && (
         <ErrorBanner title="관광지를 불러오지 못했어요." description={describeApiError(error)} onRetry={() => void places.refetch()} />
       )}
@@ -74,9 +88,24 @@ export default function ExplorePage() {
           {filterError.detail ?? '검색 조건을 확인해 주세요.'}
         </p>
       )}
-      <div className="explore-results">
-        <div className="explore-results-heading"><h2>{areaName ? `${areaName}의 여행지` : '여행지'}</h2><p>{data && !loading ? `${data.totalCount}개 장소 · ` : ''}지도에서 선택</p></div>
-        <PlaceMap places={data?.items ?? []} activeId={activeId} />
+      <div className="explore-results" data-view={hasPins ? view : 'list'}>
+        <div className="explore-results-heading">
+          <h2>{areaName ? `${areaName}의 여행지` : '여행지'}</h2>
+          <p>{[resultCount, !mapFailed && (loading || hasPins) && '지도에서 선택'].filter(Boolean).join(' · ')}</p>
+          {hasPins && (
+            <div className="explore-switch" role="group" aria-label="검색 결과 보기">
+              <button type="button" aria-pressed={view === 'list'} onClick={() => setView('list')}><Icon name="list" />목록</button>
+              <button type="button" aria-pressed={view === 'map'} onClick={() => setView('map')}><Icon name="map" />지도</button>
+            </div>
+          )}
+        </div>
+        {mapFailed ? (
+          <section className="explore-map" aria-label="관광지 지도">
+            <p className="explore-map-fallback" role="status">지도를 불러올 수 없어요 — 목록은 그대로 쓸 수 있어요.</p>
+          </section>
+        ) : (
+          <PlaceMap places={data?.items ?? []} activeId={activeId} onFailure={onMapFailure} />
+        )}
         <section className="explore-list" aria-label="관광지 목록" aria-busy={loading}>
           <div className="explore-list-heading"><h2>검색 결과</h2><p>{areaName ?? '여행지'} · {CONTENT_TYPES.find(([id]) => id === query.contentTypeId)?.[1] ?? '전체'}</p></div>
           {loading ? (
@@ -88,21 +117,22 @@ export default function ExplorePage() {
             </div>
           ) : !data ? null : data.items.length > 0 ? (
             <ul>
-              {data.items.map((place) => (
+              {data.items.map((place, index) => (
                 <li key={place.placeId}>
                   <Link
                     to={`/places/${place.placeId}`}
+                    state={{ exploreSearch: params.toString() }}
                     className={`explore-place${activeId === place.placeId ? ' is-active' : ''}`}
                     onMouseEnter={() => setActiveId(place.placeId)}
                     onMouseLeave={() => setActiveId(null)}
                     onFocus={() => setActiveId(place.placeId)}
                     onBlur={() => setActiveId(null)}
                   >
-                    {place.thumbnailUrl ? (
-                      <img className="explore-thumb" src={place.thumbnailUrl} alt="" loading="lazy" />
-                    ) : (
-                      <span className="explore-thumb" aria-hidden="true" />
-                    )}
+                    <span className="explore-thumb" aria-hidden="true">
+                      <Icon name="pin" width="26" height="26" />
+                      {place.thumbnailUrl && <img src={place.thumbnailUrl} alt="" loading="lazy" onError={(event) => { event.currentTarget.hidden = true }} />}
+                      {place.lat !== null && place.lng !== null && <b>{index + 1}</b>}
+                    </span>
                     <span className="explore-place-body">
                       <span className="explore-place-category">{CONTENT_TYPES.find(([id]) => id === place.contentTypeId)?.[1] ?? '여행지'}</span>
                       <strong>{place.title}</strong>
@@ -119,7 +149,7 @@ export default function ExplorePage() {
               action={<Button variant="secondary" onClick={() => search({ ...query, page: 0 })}>첫 페이지로</Button>}
             />
           ) : (
-            <EmptyState title="조건에 맞는 관광지가 없어요." />
+            <EmptyState title="조건에 맞는 관광지가 없어요." description="다른 지역이나 검색어로 다시 찾아보세요." />
           )}
           {/* 로딩 중에도 언마운트하지 않아야 누른 페이지 버튼의 포커스가 남는다. 그동안 누른 것은 무시한다.
               Pagination 은 1부터, API · URL 은 0부터 센다. */}
@@ -192,7 +222,7 @@ function FilterForm({ query, areas, loading, onSearch }: { query: PlaceQuery; ar
       />
       {/* disabled 로 하면 Enter · 클릭 직후 포커스가 사라진다 — aria-disabled 로 막고 제출은 위에서 무시한다. */}
       <Button type="submit" aria-disabled={loading}>
-        장소 검색
+        <Icon name="search" />장소 검색
       </Button>
     </form>
   )

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { loadKakaoMap, type KakaoMaps } from '../../lib/kakaoMap'
+import { fitMapViewport } from '../../lib/mapViewport'
 
 const SEOUL_CENTER = { lat: 37.5665, lng: 126.978 }
 const DEFAULT_LEVEL = 8
@@ -37,7 +38,7 @@ export function PlanRouteMap({ days, label }: { days: RouteStop[][]; label: stri
   }, [])
 
   useEffect(() => {
-    if (!sdk) return
+    if (!sdk || !containerRef.current) return
     const { maps, map } = sdk
     const drawn: { setMap(map: kakao.maps.Map | null): void }[] = []
     const bounds = new maps.LatLngBounds()
@@ -61,20 +62,12 @@ export function PlanRouteMap({ days, label }: { days: RouteStop[][]; label: stri
         drawn.push(new maps.Polyline({ map, path, strokeWeight: 4, strokeColor: ROUTE_COLORS[dayIndex % ROUTE_COLORS.length], strokeOpacity: 0.85 }))
       }
     })
-    // 점 하나에 setBounds 를 하면 최대 확대가 되므로 중심만 옮긴다.
-    if (points.length === 1) map.setCenter(points[0])
-    else if (points.length > 1) map.setBounds(bounds)
-    return () => drawn.forEach((d) => d.setMap(null))
+    const stop = fitMapViewport(containerRef.current, map, points, bounds)
+    return () => {
+      stop?.()
+      drawn.forEach((d) => d.setMap(null))
+    }
   }, [sdk, days])
-
-  useEffect(() => {
-    const container = containerRef.current
-    if (!sdk || !container) return
-    // 반응형 전환 등으로 컨테이너 크기가 바뀌면 SDK 가 타일을 다시 그려야 한다.
-    const observer = new ResizeObserver(() => sdk.map.relayout())
-    observer.observe(container)
-    return () => observer.disconnect()
-  }, [sdk])
 
   return (
     <section className="plan-map" aria-label={label}>
